@@ -6,5 +6,6 @@
   "license": "__LICENSE__",
   "version": "0.1.0",
   "minLordOS": "__LORDOS__",
+  "capabilities": [],
   "sketch": { "menubar": true, "dock": true }
 }

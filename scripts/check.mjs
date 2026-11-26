@@ -38,7 +38,9 @@ const SEGMENT = /^[A-Za-z0-9_][A-Za-z0-9._-]*$/;
 // theme's own namespace (theme-<id>.…) were the kit's proposals, approved and in LordOS's development tree since
 // 2026-11-26 (an older LordOS ignores minLordOS and drops options with theme-<id> labels).
 const KNOWN_FIELDS = new Set(['name', 'description', 'hidden', 'community', 'author', 'license', 'version', 'sketch', 'options',
-  'desktopArrows', 'displayApps', 'wallpaper', 'minLordOS']);
+  'desktopArrows', 'displayApps', 'wallpaper', 'minLordOS', 'capabilities']);
+// What a community theme may read, declared in theme.json "capabilities" (LordOS 0.8.9.6.2's js_theme.c; read access only).
+export const CAPABILITIES = ['wifi', 'bluetooth', 'sound', 'battery', 'brightness', 'media', 'notifications'];
 const SKETCH = ['rail', 'pills', 'frame', 'menubar', 'dock', 'taskbar'];
 const LABEL = /^shell\.[A-Za-z0-9_.-]{1,80}$/;
 const OWN_KEY = /^[A-Za-z0-9_.-]{1,80}$/;
@@ -58,7 +60,9 @@ const ALLOWED_IMPORTS = new Set(['react', '@lordos/sdk', '@lordos/apps']);
 
 // Direct lord.* calls. The SDK wraps what a desktop needs; part 2 gives themes a restricted lord.* and these lists
 // follow what it will and won't have (docs/drafts/COMMUNITY-THEMES.md, part 2, item 3).
-const LORD_UI = new Set(['getLayout', 'setStyle', 'measureText', 'now', 'log', 'screen', 'text']);
+// A community theme's own lord on LordOS (docs/THEMES-GUIDE.md §6, "Community themes"): these five functions and its version.
+// Anything else isn't there at all: the check refuses it.
+const LORD_UI = new Set(['getLayout', 'setStyle', 'measureText', 'now', 'log', 'version']);
 const LORD_FORBIDDEN = {
   term: 'the terminal', fs: 'files', admin: 'administrator actions', perms: 'permission answers', pkg: 'packages',
   broker: "isolated apps' broker", apps: 'launching programs (use launchApp from @lordos/sdk)', vault: 'the password vault',
@@ -194,6 +198,10 @@ function checkManifest(abs, id, add) {
     if (typeof m.minLordOS !== 'string' || !/^[0-9]{1,5}(\.[0-9]{1,5}){1,5}$/.test(m.minLordOS)) err('minLordOS', '"minLordOS": a LordOS version such as "0.8.9.6.2"');
     else if (compareVersions(m.minLordOS, LORDOS_VERSION) < 0) warn('minLordOS', `"minLordOS" ${m.minLordOS} is older than ${LORDOS_VERSION}, the release this kit's rules were taken from`);
   } else warn('minLordOS', `add "minLordOS": "${LORDOS_VERSION}" (the release the theme was made for; proposals/theme-json-min-lordos.md)`);
+  if (m.capabilities !== undefined) {
+    if (!Array.isArray(m.capabilities) || m.capabilities.length > CAPABILITIES.length) err('capabilities', `"capabilities": a list of ${CAPABILITIES.join(', ')}`);
+    else for (const c of m.capabilities) if (!CAPABILITIES.includes(c)) err('capabilities', `"capabilities": "${String(c).slice(0, 40)}" is not one of ${CAPABILITIES.join(', ')}`);
+  }
   if (m.sketch !== undefined) {
     if (!m.sketch || typeof m.sketch !== 'object' || Array.isArray(m.sketch)) err('sketch', '"sketch": an object of booleans');
     else for (const [k, v] of Object.entries(m.sketch)) if (!SKETCH.includes(k) || typeof v !== 'boolean') warn('sketch', `"sketch.${k}": only ${SKETCH.join(', ')} with true or false`);
@@ -383,7 +391,7 @@ function checkCode(abs, rel, files, add, keys, seen) {
     if (!ns) { err('lord.dynamic', line, 'lord[…] with a computed name is not allowed'); continue; }
     if (LORD_UI.has(ns)) continue;
     if (LORD_FORBIDDEN[ns]) err('lord.forbidden', line, `lord.${ns}: ${LORD_FORBIDDEN[ns]} is out of a community theme's reach`);
-    else warn('lord.direct', line, `lord.${ns}: use the SDK instead; the restricted API for community themes (LordOS's part 2) may not have it`);
+    else err('lord.direct', line, `lord.${ns}: a community theme's lord has only ${[...LORD_UI].join(', ')}; use @lordos/sdk (screenDisplays, t, direction…)`);
   }
   for (const mm of m.matchAll(/(?<![\w$.]|typeof\s)lord(?!\s*[.[])\b/g)) { err('lord.alias', lineOf(mm.index), 'don\'t pass the lord object around: call what you need through @lordos/sdk'); break; }
   for (const mm of m.matchAll(/\bdismissNotification\s*\(/g)) warn('system.notifications', lineOf(mm.index), 'dismissNotification: only when the person dismisses one (a close button); a theme never hides system notifications by itself');

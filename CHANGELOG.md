@@ -6,6 +6,13 @@ versions follow [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Changed
+- Follows LordOS's community themes (part 2, in its development tree since 2026-11-26; docs/THEMES-GUIDE.md §6): a theme
+  installed from a file runs with a restricted `lord` of five functions (`getLayout`, `setStyle`, `measureText`, `now`,
+  `log`, plus `version`). `check` now makes any other `lord.*` an **error** (`lord.direct`, was a warning; `lord.screen`
+  and `lord.text` are gone too: use `screenDisplays()`, `t()`, `direction()` from `@lordos/sdk`).
+- `theme.json` takes `"capabilities"`: what the theme may read (`wifi`, `bluetooth`, `sound`, `battery`, `brightness`,
+  `media`, `notifications`, read-only); `check` refuses anything else (`manifest.capabilities`), the scaffold starts with
+  an empty list, and `references/anatomy.md` and `references/checks.md` describe both.
 - LordOS approved four proposals on 2026-11-26 and has them in its development tree (to ship in 0.8.9.6.2): the issue
   template, the theme tour scene, `minLordOS` and translated option labels. `proposals/README.md` says the state of each;
   the not-approved ones (`allowed-imports`, `sdk-for-themes`, the demo identity) stay proposals.

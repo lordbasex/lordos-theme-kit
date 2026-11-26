@@ -34,7 +34,8 @@ LordOS checkout (`--lordos` or `LORDOS_SRC`) to also check keys of LordOS's own 
 | `code.minified`, `code.blob`, `code.obfuscated`, `code.decode` | error | Lines over 2000 characters, string literals over 4000, `_0x…` names, `atob`/`String.fromCharCode`: ship readable source |
 | `code.escapes`, `code.proxy`, `code.dataUri` | warning | Hard to review |
 | `lord.forbidden` | error | `lord.term`, `fs`, `admin`, `perms`, `pkg`, `broker`, `apps`, `vault`, `greeter`, `themes`, `session`, `net`, `clipboard`, `keyboard`, `portal`, `vm`, `mail`, `cloud`, `remote`, `rdesk` (the SDK wraps what a desktop needs) |
-| `lord.direct` | warning | Any other `lord.*` besides `getLayout`, `setStyle`, `measureText`, `now`, `log`, `screen`, `text`: part 2's restricted API may not have it |
+| `lord.direct` | error | Any other `lord.*` besides `getLayout`, `setStyle`, `measureText`, `now`, `log` and `version`: a community theme's `lord` on LordOS has nothing else (use `@lordos/sdk`: `screenDisplays()`, `t()`, `direction()`…) |
+| `manifest.capabilities` | error | `"capabilities"` lists only `wifi`, `bluetooth`, `sound`, `battery`, `brightness`, `media`, `notifications` |
 | `lord.alias`, `lord.dynamic` | error | Don't pass `lord` around or index it with a computed name (`typeof lord` is fine) |
 | `system.notifications` | warning | `dismissNotification` only on the person's action |
 | `shell.*` | error/warning | `startShell`, `configureWindows`, `ThemeProvider`, `AppHost`; frames on `WindowShell` |

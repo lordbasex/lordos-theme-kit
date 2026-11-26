@@ -130,8 +130,18 @@ test('check: forbidden code is caught', () => {
   const e = rules(r);
   for (const want of ['imports.package', 'imports.outside', 'code.dynamicImport', 'code.eval', 'code.function', 'code.globalThis', 'code.network',
     'code.url', 'lord.forbidden', 'lord.alias', 'lord.dynamic', 'code.timerString', 'code.obfuscated', 'code.decode']) assert.ok(e.includes(want), `${want} missing in ${e}`);
-  assert.ok(rules(r, 'warning').includes('lord.direct'));
+  assert.ok(rules(r).includes('lord.direct'), 'lord.wayland is an error: a community theme\'s lord has only five functions');
   assert.ok(!r.findings.some((f) => f.message.includes('lord.getLayout')));
+});
+
+test('check: theme.json capabilities', () => {
+  const s = fresh();
+  const m = JSON.parse(fs.readFileSync(path.join(s.dir, 'theme.json'), 'utf8'));
+  fs.writeFileSync(path.join(s.dir, 'theme.json'), JSON.stringify({ ...m, capabilities: ['battery', 'sound'] }));
+  assert.ok(!rules(checkTheme(s.dir)).includes('manifest.capabilities'));
+  fs.writeFileSync(path.join(s.dir, 'theme.json'), JSON.stringify({ ...m, capabilities: ['battery', 'terminal'] }));
+  assert.ok(rules(checkTheme(s.dir)).includes('manifest.capabilities'));
+  assert.ok(!rules(checkTheme(s.dir), 'warning').includes('manifest.unknown'));
 });
 
 test('check: comments and t() keys are not false positives', () => {

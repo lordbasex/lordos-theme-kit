@@ -6,7 +6,7 @@ Sources: LordOS `docs/THEMES-GUIDE.md` §2, `sdk/thememeta.js`, `sdk/theme.js`, 
 
 ```
 <id>/
-  theme.json        name, description, community, author, license, version, minLordOS, sketch, options…
+  theme.json        name, description, community, author, license, version, minLordOS, capabilities, sketch, options…
   index.jsx         the entry point: configureWindows(…) at module level, ends with startShell(<App />)
   tokens.js         makeTheme({ mode, accent, effects }) → the tokens (by convention)
   components/       frame, bars, Dock, menus, panels (by convention)
@@ -38,6 +38,7 @@ what is invalid.
 | `license` | SPDX: `"MIT"`, `"MIT OR Apache-2.0"` (≤ 4 terms joined by OR/AND/WITH) | Missing reads "Not stated" |
 | `version` | `1`, `1.2`, `1.2.3`, `1.2.3.4`, optional `-beta.1`/`+build` | "Version 1.2.3" |
 | `minLordOS` | `"0.8.9.6.2"` (two to six numbers, no suffix) | The oldest LordOS release it runs on. Read by LordOS's development tree since 2026-11-26 (to ship in 0.8.9.6.2): on an older release Settings marks it "Needs LordOS ‹version›" with no Apply and switching to it is refused. An older LordOS ignores it |
+| `capabilities` | `["battery", "sound"]` | What the theme may **read** on a normal LordOS (0.8.9.6.2, community themes installed from a file): `wifi`, `bluetooth`, `sound`, `battery`, `brightness`, `media` (what's playing), `notifications` (the history, read-only). Settings shows the list in the confirmation before the theme first runs; without one, the SDK's hook gives a neutral value (no battery, no players). No capability lets a theme change Wi-Fi, Bluetooth, the volume, the brightness or what plays: its controls open Settings instead |
 | `sketch` | `{ rail, pills, frame, menubar, dock, taskbar }` booleans | The drawn picture on the theme's card |
 | `options` | `[{ key, label, hint, choices: [[value, label]…], default }]` or `toggle: true` instead of `choices` (≤ 8, ≤ 6 choices) | `label`/`hint` must be **`shell.*` keys**: a community theme can only reuse existing ones today. Read with `themeOptionValue(settings, id, opt)` |
 | `desktopArrows` | `true` | Settings → Keyboard's ⌃-arrow switch for desktops (use `flowDesktopKeys`, `flowGrabs()`) |
