@@ -34,12 +34,17 @@ const TEXT_EXT = new Set(['.md', '.txt']);
 const TEXT_NAMES = new Set(['LICENSE', 'NOTICE', 'COPYING', 'AUTHORS']);
 const SEGMENT = /^[A-Za-z0-9_][A-Za-z0-9._-]*$/;
 
-// theme.json fields LordOS 0.8.9.6.2 reads (sdk/thememeta.js, docs/THEMES-GUIDE.md) plus the kit's proposed minLordOS
-// (proposals/theme-json-min-lordos.md: LordOS ignores it until that lands).
+// theme.json fields LordOS 0.8.9.6.2 reads (sdk/thememeta.js, docs/THEMES-GUIDE.md). minLordOS and option labels of the
+// theme's own namespace (theme-<id>.…) were the kit's proposals, approved and in LordOS's development tree since
+// 2026-11-26 (an older LordOS ignores minLordOS and drops options with theme-<id> labels).
 const KNOWN_FIELDS = new Set(['name', 'description', 'hidden', 'community', 'author', 'license', 'version', 'sketch', 'options',
   'desktopArrows', 'displayApps', 'wallpaper', 'minLordOS']);
 const SKETCH = ['rail', 'pills', 'frame', 'menubar', 'dock', 'taskbar'];
 const LABEL = /^shell\.[A-Za-z0-9_.-]{1,80}$/;
+const OWN_KEY = /^[A-Za-z0-9_.-]{1,80}$/;
+// The most characters Settings shows of a theme's own texts before cutting them with "…" (THEME_TEXT_MAX in LordOS's
+// sdk/thememeta.js).
+export const THEME_TEXT_MAX = { name: 48, description: 240, label: 48, hint: 160, choice: 24 };
 const KEY = /^[A-Za-z][A-Za-z0-9]{0,31}$/;
 const VALUE = /^[a-z][a-z0-9-]{0,23}$/;
 const LICENSE = /^[A-Za-z0-9.+-]{1,40}( (OR|AND|WITH) [A-Za-z0-9.+-]{1,40}){0,3}$/;
@@ -126,6 +131,7 @@ export function checkTheme(dir, opts = {}) {
 
   // ---- translations ----
   const catalogs = checkLocales(abs, id, result.files, add);
+  checkOwnLabels(meta, id, catalogs, add);
 
   // ---- code ----
   let src = null;
@@ -174,6 +180,9 @@ function checkManifest(abs, id, add) {
   const warn = (field, msg) => add('warning', `manifest.${field}`, 'theme.json', null, msg);
   for (const k of Object.keys(m)) if (!KNOWN_FIELDS.has(k)) warn('unknown', `"${k}" is not a field LordOS reads; Settings drops it`);
   const text = (v, max) => typeof v === 'string' && !UNSAFE_TEXT.test(v) && v.trim() && [...v.trim()].length <= max;
+  // an option's label: LordOS's shell.* or this theme's own namespace, never another theme's (sdk/thememeta.js)
+  const ns = themeNamespace(id);
+  const labelOk = (s) => typeof s === 'string' && (LABEL.test(s) || (s.startsWith(`${ns}.`) && OWN_KEY.test(s.slice(ns.length + 1))));
   if (!text(m.name, 48)) err('name', '"name": plain text on one line, at most 48 characters');
   if (!text(m.description, 160)) err('description', '"description": one sentence of plain text, at most 160 characters');
   if (m.hidden === true) err('hidden', '"hidden": true keeps the theme out of Settings; a shared theme must be listed');
@@ -196,11 +205,11 @@ function checkManifest(abs, id, add) {
       m.options.forEach((o, i) => {
         const at = `"options[${i}]"`;
         if (!o || typeof o !== 'object' || !KEY.test(o.key)) return err('options', `${at}: "key" is a letter then up to 31 letters or digits`);
-        if (!LABEL.test(o.label || '')) warn('options', `${at}: "label" must be a shell.* key or Settings drops the option; a community theme can't add shell.* keys yet (proposals/theme-namespace-labels.md)`);
-        if (o.hint !== undefined && !LABEL.test(o.hint)) warn('options', `${at}: "hint" must be a shell.* key or Settings drops it`);
+        if (!labelOk(o.label)) warn('options', `${at}: "label" must be a key of "${ns}" (locales/) or a shell.* key, or Settings drops the option`);
+        if (o.hint !== undefined && !labelOk(o.hint)) warn('options', `${at}: "hint" must be a key of "${ns}" or a shell.* key, or Settings drops it`);
         if (o.toggle !== true) {
-          const ok = Array.isArray(o.choices) ? o.choices.filter((c) => Array.isArray(c) && VALUE.test(c[0]) && LABEL.test(c[1])) : [];
-          if (ok.length < 2) warn('options', `${at}: needs "toggle": true or at least two valid "choices" [value, shell.* label]; Settings drops it`);
+          const ok = Array.isArray(o.choices) ? o.choices.filter((c) => Array.isArray(c) && VALUE.test(c[0]) && labelOk(c[1])) : [];
+          if (ok.length < 2) warn('options', `${at}: needs "toggle": true or at least two valid "choices" [value, label of "${ns}" or shell.*]; Settings drops it`);
         }
       });
     }
@@ -214,6 +223,29 @@ function checkManifest(abs, id, add) {
   }
   for (const k of ['desktopArrows', 'displayApps']) if (m[k] !== undefined && typeof m[k] !== 'boolean') warn(k, `"${k}": true or false`);
   return m;
+}
+
+// The theme.json labels of the theme's own namespace exist in every language it has, and fit what Settings shows
+// (longer texts are cut with "…"; THEME_TEXT_MAX).
+function checkOwnLabels(meta, id, catalogs, add) {
+  if (!meta || !Array.isArray(meta.options)) return;
+  const ns = `${themeNamespace(id)}.`;
+  const used = [];
+  for (const o of meta.options.slice(0, 8)) {
+    if (!o || typeof o !== 'object') continue;
+    used.push([o.label, 'label'], [o.hint, 'hint']);
+    if (Array.isArray(o.choices)) for (const c of o.choices) if (Array.isArray(c)) used.push([c[1], 'choice']);
+  }
+  used.push([`${ns}theme.name`, 'name', true], [`${ns}theme.description`, 'description', true]);
+  for (const [key, kind, optional] of used) {
+    if (typeof key !== 'string' || !key.startsWith(ns)) continue;
+    const k = key.slice(ns.length);
+    for (const l of catalogs.langs || []) {
+      const v = catalogs[l] && catalogs[l][k];
+      if (v === undefined) { if (!optional && l === 'en') add('error', 'i18n.label', 'locales/en.json', null, `theme.json uses "${key}", which locales/en.json doesn't have`); continue; }
+      if ([...v].length > THEME_TEXT_MAX[kind]) add('warning', 'i18n.length', `locales/${l}.json`, null, `"${k}": ${[...v].length} characters; Settings shows ${THEME_TEXT_MAX[kind]} and cuts the rest with "…"`);
+    }
+  }
 }
 
 function checkLicence(abs, files, meta, add) {

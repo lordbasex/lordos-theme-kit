@@ -14,8 +14,10 @@ LordOS checkout (`--lordos` or `LORDOS_SRC`) to also check keys of LordOS's own 
 | `files.hidden` / `files.ignored` | warning / info | Hidden files are left out; `theme.bundle.js`, `node_modules`, `dist` are never checked or packaged (source only) |
 | `files.required` | error | `theme.json` and `index.jsx` |
 | `manifest.*` | error | `name`, `description`, `community: true`, a real `author`, an SPDX `license`, a `version`; `hidden` not allowed |
-| `manifest.minLordOS` | warning | Say which LordOS release it was made for (kit proposal) |
-| `manifest.options` | warning | Labels must be `shell.*` keys or Settings drops the option |
+| `manifest.minLordOS` | warning | Say which LordOS release it needs; LordOS refuses the theme on an older release |
+| `manifest.options` | warning | Labels must be keys of the theme's own `theme-<id>` namespace or `shell.*` keys, or Settings drops the option |
+| `i18n.label` | error | A `theme-<id>` label in theme.json that `locales/en.json` doesn't have |
+| `i18n.length` | warning | A label, hint, choice, name or description longer than Settings shows (48, 160, 24, 48, 240 characters): cut with "…" |
 | `license.file` | error | A LICENSE with the full text and a copyright line |
 | `license.gpl`, `provenance.gpl` | warning | LordOS never copies GPL code into a theme it distributes |
 | `provenance.credits` | error | A description that says "inspired by"/"based on"/"port of" needs THIRD_PARTY.md |

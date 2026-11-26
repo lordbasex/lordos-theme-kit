@@ -62,8 +62,9 @@ layout of caelestia-dots/shell to LordOS"*.
   Approved themes would then get a "Verified" star (part 3).
 - **App skins are not available**: a theme recolours and reshapes every app's controls through tokens, but can't change
   the layout inside an app (Files as the XP Explorer). That's planned (part 4).
-- A community theme's own `theme.json` options don't show in Settings yet, and its name isn't translated there
-  (`proposals/theme-namespace-labels.md`).
+- A community theme's own `theme.json` options and its translated name show in Settings only on a LordOS with the
+  approved `theme-namespace-labels` proposal (its development tree since 2026-11-26, 0.8.9.6.2); an older one drops
+  those options and shows the name from `theme.json`.
 - The checks are static and heuristic: they catch what a reviewer would flag first, not everything. LordOS still reviews
   every theme by hand.
 - Screenshots are headless (one display, the CPU path, no Linux app). The checklist in the issue covers the rest, on a
@@ -87,7 +88,9 @@ is released, `main` is 0.8.9.6.1, older than the snapshot.
 
 `proposals/` holds what the kit would like in the LordOS repository (an issue template, a screenshot scene for
 `app_scene_headless.sh`, a doc for theme authors' checkouts, `minLordOS`, translated option labels, SDK stores), as
-exact files and patches for the maintainer to approve.
+exact files and patches for the maintainer to approve. Approved on 2026-11-26 and in LordOS's development tree: the
+issue template, the theme tour scene, `minLordOS` and translated option labels (`proposals/README.md` has the state of
+each).
 
 ## Development
 

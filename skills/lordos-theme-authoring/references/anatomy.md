@@ -37,7 +37,7 @@ what is invalid.
 | `author` | ≤ 80 characters, one line, no control or bidi-override characters | Missing, invalid or `"author pending"` reads "Unknown author" |
 | `license` | SPDX: `"MIT"`, `"MIT OR Apache-2.0"` (≤ 4 terms joined by OR/AND/WITH) | Missing reads "Not stated" |
 | `version` | `1`, `1.2`, `1.2.3`, `1.2.3.4`, optional `-beta.1`/`+build` | "Version 1.2.3" |
-| `minLordOS` | `"0.8.9.6.2"` | **Proposed by the kit**, not read by LordOS yet (ignored harmlessly). The release the theme was made for |
+| `minLordOS` | `"0.8.9.6.2"` (two to six numbers, no suffix) | The oldest LordOS release it runs on. Read by LordOS's development tree since 2026-11-26 (to ship in 0.8.9.6.2): on an older release Settings marks it "Needs LordOS ‹version›" with no Apply and switching to it is refused. An older LordOS ignores it |
 | `sketch` | `{ rail, pills, frame, menubar, dock, taskbar }` booleans | The drawn picture on the theme's card |
 | `options` | `[{ key, label, hint, choices: [[value, label]…], default }]` or `toggle: true` instead of `choices` (≤ 8, ≤ 6 choices) | `label`/`hint` must be **`shell.*` keys**: a community theme can only reuse existing ones today. Read with `themeOptionValue(settings, id, opt)` |
 | `desktopArrows` | `true` | Settings → Keyboard's ⌃-arrow switch for desktops (use `flowDesktopKeys`, `flowGrabs()`) |

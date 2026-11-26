@@ -3,6 +3,21 @@
 All notable changes to lordos-theme-kit. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+- LordOS approved four proposals on 2026-11-26 and has them in its development tree (to ship in 0.8.9.6.2): the issue
+  template, the theme tour scene, `minLordOS` and translated option labels. `proposals/README.md` says the state of each;
+  the not-approved ones (`allowed-imports`, `sdk-for-themes`, the demo identity) stay proposals.
+- `check`: `theme.json` option labels, hints and choices may be keys of the theme's own namespace `theme-<id>` (never
+  another theme's, which warns as before). A `theme-<id>` label missing from `locales/en.json` is an error
+  (`i18n.label`), and a label, hint, choice, name or description longer than Settings shows is a warning
+  (`i18n.length`: 48, 160, 24, 48 and 240 characters, LordOS's `THEME_TEXT_MAX`).
+- Docs: `anatomy.md`, `checks.md`, `i18n.md`, the skill and the README say what LordOS now reads, and that LordOS's
+  `tools/i18n-check.mjs` checks a theme's `theme-<id>.json` in all 35 languages in a checkout.
+- `proposals/files/server/tests/theme_tour_scene/driver.js` is the copy LordOS took: each step logs "done" or
+  "missing", so `app_scene_headless.sh` fails when an app didn't open or a screenshot wasn't saved.
+
 ## [0.1.0] - 2026-11-25
 
 First version: phase 1 of LordOS's community themes plan, for LordOS 0.8.9.6.2 and later. Not published yet.

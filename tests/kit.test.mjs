@@ -76,6 +76,28 @@ test('new: the scaffold passes the check with only the 35-language warning', () 
   assert.ok(!fs.readFileSync(path.join(s.dir, 'index.jsx'), 'utf8').includes('__'), 'no placeholders left');
 });
 
+test('check: theme.json labels of the theme\'s own namespace (LordOS 0.8.9.6.2), never another theme\'s', () => {
+  const s = fresh();
+  const id = path.basename(s.dir), ns = `theme-${id}`;
+  edit(s.dir, 'theme.json', (j) => JSON.stringify({ ...JSON.parse(j), options: [
+    { key: 'glass', label: `${ns}.opt.glass`, hint: `${ns}.opt.glassHint`, toggle: true },
+    { key: 'bar', label: `${ns}.opt.bar`, choices: [['top', `${ns}.bar.top`], ['side', `${ns}.bar.side`]] },
+    { key: 'stolen', label: 'theme-other.opt.x', toggle: true },
+  ] }, null, 2));
+  edit(s.dir, 'locales/en.json', (j) => JSON.stringify({ ...JSON.parse(j), 'opt.glass': 'Glass', 'opt.glassHint': 'Blur behind the bars.',
+    'opt.bar': 'Bar', 'bar.top': 'Top', 'bar.side': 'A side bar whose name is much too long' }, null, 2));
+  for (const l of ['es', 'pt']) edit(s.dir, `locales/${l}.json`, (j) => JSON.stringify({ ...JSON.parse(j), 'opt.glass': 'x', 'opt.glassHint': 'x', 'opt.bar': 'x', 'bar.top': 'x', 'bar.side': 'x' }, null, 2));
+  let r = checkTheme(s.dir);
+  const opts = r.findings.filter((f) => f.rule === 'manifest.options');
+  assert.equal(opts.length, 1, JSON.stringify(opts));
+  assert.match(opts[0].message, /options\[2\]/);
+  assert.ok(r.findings.some((f) => f.rule === 'i18n.length' && /bar\.side/.test(f.message)));
+  assert.equal(r.errors, 0, JSON.stringify(r.findings.filter((f) => f.level === 'error'), null, 1));
+  edit(s.dir, 'theme.json', (j) => j.replace(`${ns}.opt.glassHint`, `${ns}.opt.nowhere`));
+  r = checkTheme(s.dir);
+  assert.ok(r.findings.some((f) => f.rule === 'i18n.label' && f.level === 'error' && /opt\.nowhere/.test(f.message)));
+});
+
 test('new: refuses official ids, bad licences, an existing folder', () => {
   assert.throws(() => scaffold({ name: 'Classic', dir: tmp(), author: 'x' }), /LordOS theme's id/);
   assert.throws(() => scaffold({ name: 'Ok', dir: tmp(), author: 'x', license: 'not a licence!' }), /SPDX/);

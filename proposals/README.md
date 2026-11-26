@@ -5,16 +5,16 @@ written as the exact files or patch to add, for the maintainer to approve or rej
 can do except where marked; the ones that touch theme loading belong to part 2 of the community themes plan and need an
 AGENTS.md entry there.
 
-| # | Proposal | Files | Touches security? |
-|---|---|---|---|
-| 1 | [Issue template "New desktop style"](#1-issue-template) | `files/.github/ISSUE_TEMPLATE/new-desktop-style.yml` | no |
-| 2 | [The theme tour scene for `app_scene_headless.sh`](#2-theme-tour-scene) | `files/server/tests/theme_tour_scene/{pre,driver}.js` | no (test tool) |
-| 3 | [Minimal checkout for theme authors](#3-minimal-checkout) | `files/docs/THEME-AUTHORS-CHECKOUT.md` | no |
-| 4 | [`minLordOS` in theme.json](theme-json-min-lordos.md) | patch to `sdk/thememeta.js`, a test, THEMES-GUIDE row | no |
-| 5 | [Translated names and options for community themes](theme-namespace-labels.md) | patch to `sdk/thememeta.js`, `sdk/index.js` | no (data only) |
-| 6 | [`@lordos/apps` in the plan's allowed imports](allowed-imports.md) | one line in docs/drafts/COMMUNITY-THEMES.md and THEMES-PLAN.md | no |
-| 7 | [SDK stores so themes don't call `lord.net` / `lord.mpris`](sdk-for-themes.md) | `sdk/netstatus` export, a media control | no (narrows what themes need) |
-| 8 | [A demo identity for headless screenshots](sdk-for-themes.md#a-demo-identity-for-screenshots) | env var in lord-server's headless mode | needs review |
+| # | Proposal | Files | Touches security? | State |
+|---|---|---|---|---|
+| 1 | [Issue template "New desktop style"](#1-issue-template) | `files/.github/ISSUE_TEMPLATE/new-desktop-style.yml` | no | approved 2026-11-26, in LordOS's tree |
+| 2 | [The theme tour scene for `app_scene_headless.sh`](#2-theme-tour-scene) | `files/server/tests/theme_tour_scene/{pre,driver}.js` | no (test tool) | approved 2026-11-26, in LordOS's tree (each step logs "done" or "missing") |
+| 3 | [Minimal checkout for theme authors](#3-minimal-checkout) | `files/docs/THEME-AUTHORS-CHECKOUT.md` | no | proposed |
+| 4 | [`minLordOS` in theme.json](theme-json-min-lordos.md) | patch to `sdk/thememeta.js`, a test, THEMES-GUIDE row | no | approved 2026-11-26, in LordOS's tree; `themes.use` refuses the theme too |
+| 5 | [Translated names and options for community themes](theme-namespace-labels.md) | patch to `sdk/thememeta.js`, `sdk/index.js` | no (data only) | approved 2026-11-26, in LordOS's tree; texts cut at fixed lengths, `.lpk` ids `theme-*` reserved |
+| 6 | [`@lordos/apps` in the plan's allowed imports](allowed-imports.md) | one line in docs/drafts/COMMUNITY-THEMES.md and THEMES-PLAN.md | no | not approved |
+| 7 | [SDK stores so themes don't call `lord.net` / `lord.mpris`](sdk-for-themes.md) | `sdk/netstatus` export, a media control | no (narrows what themes need) | not approved |
+| 8 | [A demo identity for headless screenshots](sdk-for-themes.md#a-demo-identity-for-screenshots) | env var in lord-server's headless mode | needs review | not approved |
 
 ## 1. Issue template
 

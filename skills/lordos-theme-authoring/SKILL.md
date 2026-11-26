@@ -62,6 +62,8 @@ every export; the four themes in `themes/` are the examples: `default` = Lord Fl
 
 - Installs only on development builds until LordOS's part 2 ships; no "Verified" star until part 3.
 - App skins (Files looking like the XP Explorer) don't exist yet: see skill `lordos-app-skins`.
-- `theme.json` option labels must be `shell.*` keys of LordOS's catalog, which a community theme can't add yet, so a
-  community theme's own options don't show in Settings today (kit proposal `theme-namespace-labels`).
+- `theme.json` option labels (label, hint, each choice) are keys of the theme's own namespace, `theme-<id>.…` in
+  `locales/<lang>.json`, or LordOS's `shell.*` keys; never another theme's. LordOS shows a theme's own texts on one line
+  and cuts them at 48 characters (a choice at 24, a hint at 160). LordOS's development tree reads them since
+  2026-11-26 (0.8.9.6.2); an older LordOS drops options with `theme-<id>` labels.
 - Theme names in Settings come from `theme.json` `name`, untranslated, for the same reason.
