@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-marketplace.json",
+  "name": "lordos",
+  "description": "Claude Code plugins for LordOS (https://lordos.org)",
+  "owner": {
+    "name": "iPERFEX and the LordOS contributors",
+    "url": "https://lordos.org"
+  },
+  "plugins": [
+    {
+      "name": "lordos-theme-kit",
+      "source": "./",
+      "description": "Create a LordOS desktop style (theme) with Claude Code: guide, token contract, Wayland reference, port-a-rice, and /lordos-theme to scaffold, check, build, screenshot, package and publish. For LordOS 0.8.9.6.2 and later.",
+      "version": "0.1.0",
+      "category": "development",
+      "homepage": "https://github.com/lordbasex/lordos-theme-kit",
+      "keywords": ["lordos", "theme", "desktop"]
+    }
+  ]
+}

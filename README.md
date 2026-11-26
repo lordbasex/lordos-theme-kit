@@ -1,0 +1,135 @@
+# lordos-theme-kit
+
+A [Claude Code](https://claude.com/claude-code) plugin for designing **LordOS desktop styles** (themes): describe the
+desktop you want, and Claude writes it as a LordOS theme, checks it, takes screenshots, packages it and opens the issue
+that shares it with the LordOS project. For **LordOS 0.8.9.6.2 and later**.
+
+A LordOS theme is the whole desktop written in React — bars, Dock or taskbar, launcher, panels, menus and every window
+frame — drawn by LordOS's own compositor, not a browser. [LordOS](https://lordos.org) is a Debian 13 distribution with its
+own display server and desktop.
+
+*(En español: [más abajo](#en-español).)*
+
+## Install
+
+In Claude Code:
+
+```text
+/plugin marketplace add lordbasex/lordos-theme-kit
+/plugin install lordos-theme-kit@lordos
+```
+
+Or from a clone: `claude --plugin-dir /path/to/lordos-theme-kit`. The scripts need Node.js 18 or later and no packages.
+
+Plugin commands are namespaced: the command's full name is **`/lordos-theme-kit:lordos-theme`** (`… new`, `… check`…).
+Below it is written `/lordos-theme` for short; Claude Code may accept the short form when no other command uses it, and
+the full one always works. You can also just ask ("check my theme", "take screenshots of it").
+
+## What's inside
+
+| | |
+|---|---|
+| `/lordos-theme new <Name>` | A theme that already passes the checks: `theme.json` with community, author, licence, version and `minLordOS`; tokens; a top bar with the app's menus, status and clock; a Dock; window frames for LordOS and Linux apps; menus; every text through `t()` in English, Spanish and Portuguese |
+| `/lordos-theme check` | The static checks LordOS plans to run when it installs a community theme: manifest, allowed files and sizes, no links or `..`, only `react`/`@lordos/sdk` imports, no `eval`/`Function`/dynamic `import()`/network/remote URLs/`globalThis`/obfuscation, visible text through `t()`, translations, right-to-left hints |
+| `/lordos-theme build` | Builds it with LordOS's own `tools/build-theme.mjs` in a LordOS checkout (`LORDOS_SRC`) |
+| `/lordos-theme screenshot` | Headless screenshots from a real `lord-server`: light, dark and Arabic (right to left) |
+| `/lordos-theme package` | The source-only `.zip` with a manifest of every file and its SHA-256 (reproducible) |
+| `/lordos-theme publish` | Writes the issue "New desktop style: ‹name›" for lordbasex/LordOS — description, screenshots, install steps, provenance, check report — **shows it to you and asks before sending** |
+| skill `lordos-theme-authoring` | What a theme is and must never do, its anatomy, the token contract with the apps, frames, menus, layers, Dock, panels, light/dark/accent/transparency/reduce motion, right to left, several displays, performance, the 35 languages, the checklist |
+| skill `lordos-wayland-reference` | The 48 Wayland globals and their conformance, what's left out on purpose, X11, what GTK 3/4, Qt 5/6 and X11 apps get (`lordos-testbench --toolkits`) |
+| skill `lordos-port-a-rice` | Turning a dotfiles shell (Quickshell/QML, AGS, eww, waybar, Hyprland) into a LordOS theme, with LordOS's provenance rule |
+| skill `lordos-app-skins` | The honest answer about reshaping apps' insides (planned, not available yet) |
+
+Try: *"Make me a LordOS theme with a floating bar at the top and a Dock on the left, in soft greens"*, or *"Port the
+layout of caelestia-dots/shell to LordOS"*.
+
+## What you need
+
+- **To write and check a theme**: only this plugin.
+- **To build it**: a LordOS checkout with `npm install` (any OS with Node.js 18+):
+  `git clone --depth 1 https://github.com/lordbasex/LordOS.git && cd LordOS && npm install && export LORDOS_SRC=$PWD`.
+- **For screenshots**: Debian 13 with the build packages listed in LordOS's `docs/VM-SETUP.md`, then `make -C server -j4`
+  in the checkout.
+- **To publish**: a GitHub account and `gh`. GitHub's CLI can't attach images to an issue, so the screenshots and the
+  `.zip` go to your own repository (the plugin offers to create it) and the issue links them.
+
+## Limits today
+
+- **Community themes install only on development builds of LordOS.** A theme is privileged code (it runs inside the
+  display server with the session's whole API), so release builds run only code LordOS signed. Installing a community
+  theme on a normal LordOS needs the security piece LordOS is designing (part 2 of its community themes plan: install
+  from a source `.zip`, the same static checks, a restricted API, system prompts out of a theme's reach, a watchdog).
+  Approved themes would then get a "Verified" star (part 3).
+- **App skins are not available**: a theme recolours and reshapes every app's controls through tokens, but can't change
+  the layout inside an app (Files as the XP Explorer). That's planned (part 4).
+- A community theme's own `theme.json` options don't show in Settings yet, and its name isn't translated there
+  (`proposals/theme-namespace-labels.md`).
+- The checks are static and heuristic: they catch what a reviewer would flag first, not everything. LordOS still reviews
+  every theme by hand.
+- Screenshots are headless (one display, the CPU path, no Linux app). The checklist in the issue covers the rest, on a
+  real development session.
+
+## Provenance rule
+
+Take ideas, never code — unless its licence allows it, every condition is met, and it's credited in the theme's
+`THIRD_PARTY.md`/`NOTICE`. GPL code is never copied into a theme LordOS distributes. A port says "inspired by ‹project›"
+with a link and has a name of its own. The plugin's port skill and the check enforce it.
+
+## The doc snapshot
+
+The skills carry a snapshot of LordOS's docs (`THEMES-GUIDE.md`, `themes/README.md`, the Wayland protocol table and
+conformance, `wayland-conformance.json`, `TOOLKIT-AUDIT.md`) taken from the LordOS 0.8.9.6.2 tree; see
+`skills/lordos-wayland-reference/references/SNAPSHOT.json`. Refresh it with
+`node scripts/refresh-docs.mjs` (raw files from GitHub `main`; `--ref <tag>`; `--check` only compares). Until 0.8.9.6.2
+is released, `main` is 0.8.9.6.1, older than the snapshot.
+
+## For LordOS
+
+`proposals/` holds what the kit would like in the LordOS repository (an issue template, a screenshot scene for
+`app_scene_headless.sh`, a doc for theme authors' checkouts, `minLordOS`, translated option labels, SDK stores), as
+exact files and patches for the maintainer to approve.
+
+## Development
+
+```sh
+npm test                                   # node --test tests/*.test.mjs (no dependencies)
+LORDOS_SRC=~/LordOS npm test               # also scans LordOS's sdk/ and themes/ with the kit's lexer
+claude plugin validate .
+```
+
+Code, comments and commits in English; commits signed off (`git commit -s`).
+
+## Licence
+
+MIT, © 2026 iPERFEX and the LordOS contributors. The doc snapshot under `skills/*/references/` is LordOS's own
+documentation (MIT, same copyright).
+
+---
+
+## En español
+
+**lordos-theme-kit** es un plugin de Claude Code para crear **estilos de escritorio** (temas) de LordOS 0.8.9.6.2 en
+adelante: le contás a Claude el escritorio que querés y lo escribe como tema de LordOS, lo verifica, saca capturas, lo
+empaqueta y abre el issue para compartirlo con el proyecto.
+
+**Instalar**, dentro de Claude Code:
+
+```text
+/plugin marketplace add lordbasex/lordos-theme-kit
+/plugin install lordos-theme-kit@lordos
+```
+
+**Comandos** (nombre completo `/lordos-theme-kit:lordos-theme`, abreviado acá como `/lordos-theme`; también podés pedirlo con tus palabras): `/lordos-theme new <Nombre>` (un tema que ya pasa las verificaciones, con textos en inglés, español y
+portugués), `check` (las verificaciones que LordOS planea hacer al instalar un tema de la comunidad), `build` (con un
+checkout de LordOS en `LORDOS_SRC`), `screenshot` (capturas sin monitor: claro, oscuro y árabe; necesita Debian 13 y
+`make -C server`), `package` (el `.zip` solo con código fuente y SHA-256) y `publish` (escribe el issue "New desktop
+style: ‹nombre›" para lordbasex/LordOS, **te lo muestra completo y pregunta antes de enviarlo**).
+
+**Límites hoy:** los temas de la comunidad solo se instalan en builds de desarrollo de LordOS hasta que exista la pieza
+de seguridad (instalar desde un `.zip`, API restringida, avisos del sistema fuera del alcance del tema); las "skins" de
+apps (por ejemplo Archivos como el Explorador de XP) todavía no existen.
+
+**Regla de procedencia:** se toman ideas, nunca código salvo que la licencia lo permita y se acredite; código GPL nunca;
+un port dice "inspirado en ‹proyecto›" y tiene nombre propio.
+
+El código, los comentarios y los commits van en inglés; la interfaz de cada tema, en los 35 idiomas de LordOS.

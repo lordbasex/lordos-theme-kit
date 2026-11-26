@@ -1,0 +1,13 @@
+{
+  "name": "lordos-theme-kit",
+  "version": "0.1.0",
+  "description": "Create a LordOS desktop style (theme) with Claude Code: the theme guide and token contract, the Wayland reference, a port-a-rice guide, and /lordos-theme to scaffold, check, build, screenshot, package and publish a community theme. For LordOS 0.8.9.6.2 and later.",
+  "author": {
+    "name": "iPERFEX and the LordOS contributors",
+    "url": "https://lordos.org"
+  },
+  "homepage": "https://github.com/lordbasex/lordos-theme-kit",
+  "repository": "https://github.com/lordbasex/lordos-theme-kit",
+  "license": "MIT",
+  "keywords": ["lordos", "theme", "desktop", "react", "wayland", "rice", "dotfiles"]
+}

@@ -1,0 +1,19 @@
+{
+  "theme.name": "__NAME__",
+  "theme.description": "__DESCRIPTION__",
+  "bar.apps": "Apps",
+  "bar.window": "Window",
+  "launcher.settings": "Settings…",
+  "power.search": "Search",
+  "power.lock": "Lock Screen",
+  "power.logout": "Log Out",
+  "power.restart": "Restart…",
+  "power.shutdown": "Shut Down…",
+  "window.close": "Close",
+  "window.minimize": "Minimize",
+  "window.maximize": "Maximize",
+  "window.restore": "Restore",
+  "shortcuts.launcher": "Open the apps menu",
+  "shortcuts.switchApps": "Switch apps",
+  "shortcuts.closeWindow": "Close the window"
+}

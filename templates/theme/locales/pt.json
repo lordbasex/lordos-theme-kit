@@ -1,0 +1,19 @@
+{
+  "theme.name": "__NAME__",
+  "theme.description": "__DESCRIPTION__",
+  "bar.apps": "Apps",
+  "bar.window": "Janela",
+  "launcher.settings": "Configurações…",
+  "power.search": "Pesquisar",
+  "power.lock": "Bloquear tela",
+  "power.logout": "Encerrar sessão",
+  "power.restart": "Reiniciar…",
+  "power.shutdown": "Desligar…",
+  "window.close": "Fechar",
+  "window.minimize": "Minimizar",
+  "window.maximize": "Maximizar",
+  "window.restore": "Restaurar",
+  "shortcuts.launcher": "Abrir o menu de apps",
+  "shortcuts.switchApps": "Alternar apps",
+  "shortcuts.closeWindow": "Fechar a janela"
+}

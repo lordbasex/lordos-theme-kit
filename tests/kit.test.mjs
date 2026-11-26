@@ -1,0 +1,312 @@
+// The kit's own tests: npm test, or node --test tests/*.test.mjs   (no dependencies)
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { scan } from '../scripts/lib/lex.mjs';
+import { checkTheme } from '../scripts/check.mjs';
+import { scaffold } from '../scripts/new.mjs';
+import { packageTheme } from '../scripts/package.mjs';
+import { issueText } from '../scripts/publish.mjs';
+import { writeZip, readZip, crc32 } from '../scripts/lib/zip.mjs';
+import { slug, compareVersions, LANGUAGES } from '../scripts/lib/common.mjs';
+import { installIntoCheckout } from '../scripts/build.mjs';
+import { cutWayland } from '../scripts/refresh-docs.mjs';
+
+const KIT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'lordos-kit-'));
+const fresh = (name = 'Test Glass', extra = {}) => scaffold({ name, dir: tmp(), author: 'Ana Pérez', ...extra });
+const rules = (r, level = 'error') => r.findings.filter((f) => f.level === level).map((f) => f.rule);
+const write = (dir, rel, text) => { fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true }); fs.writeFileSync(path.join(dir, rel), text); };
+const edit = (dir, rel, fn) => fs.writeFileSync(path.join(dir, rel), fn(fs.readFileSync(path.join(dir, rel), 'utf8')));
+
+// ---------- lexer ----------
+
+test('lex: comments, strings and URLs in comments are not code', () => {
+  const r = scan("// see https://example.org\nconst a = 'it''s'; /* eval( */ const b = `x${1 + 2}y`;\n");
+  assert.ok(!/https|eval/.test(r.masked));
+  assert.equal(r.comments.length, 2);
+  assert.deepEqual(r.strings.map((s) => s.value), ['it', 's', 'x${…}y']);
+  assert.equal(r.strings[2].dynamic, true);
+});
+
+test('lex: JSX text with an apostrophe, attributes and nested expressions', () => {
+  const r = scan("const x = (<View title=\"Hi there\" onClick={() => go('a')}>Don't {n > 1 ? <Text>{t('k.b')}</Text> : null} stop</View>);");
+  assert.deepEqual(r.jsxText.map((x) => x.value), ["Don't", 'stop']);
+  const attr = r.strings.find((s) => s.attr === 'title');
+  assert.equal(attr.value, 'Hi there');
+  assert.equal(attr.kind, 'jsxattr');
+  assert.ok(r.strings.some((s) => s.value === 'k.b'));
+  assert.equal(r.errors.length, 0);
+});
+
+test('lex: regex vs division, less-than vs JSX', () => {
+  const r = scan('const a = b / c / d; const re = /https?:\\/\\/x/g; if (i < n && j > 2) f(<A/>);');
+  assert.equal(r.errors.length, 0);
+  assert.ok(!/https/.test(r.masked));
+  assert.ok(/b \/ c \/ d/.test(r.masked));
+});
+
+test('lex: the official SDK and themes scan without errors (when a LordOS checkout is given)', { skip: !process.env.LORDOS_SRC && 'set LORDOS_SRC' }, () => {
+  const rec = (d) => fs.readdirSync(d).flatMap((f) => { const p = path.join(d, f); return fs.statSync(p).isDirectory() ? rec(p) : [p]; });
+  for (const dir of ['sdk', 'themes']) {
+    for (const f of rec(path.join(process.env.LORDOS_SRC, dir)).filter((x) => /\.jsx?$/.test(x) && !x.endsWith('bundle.js'))) {
+      assert.deepEqual(scan(fs.readFileSync(f, 'utf8')).errors, [], f);
+    }
+  }
+});
+
+// ---------- scaffold + check ----------
+
+test('new: the scaffold passes the check with only the 35-language warning', () => {
+  const s = fresh();
+  assert.equal(path.basename(s.dir), 'test-glass');
+  const r = checkTheme(s.dir);
+  assert.equal(r.errors, 0, JSON.stringify(r.findings.filter((f) => f.level === 'error'), null, 1));
+  assert.deepEqual(rules(r, 'warning'), ['i18n.coverage']);
+  const meta = JSON.parse(fs.readFileSync(path.join(s.dir, 'theme.json'), 'utf8'));
+  assert.equal(meta.community, true);
+  assert.equal(meta.author, 'Ana Pérez');
+  assert.equal(meta.minLordOS, '0.8.9.6.2');
+  assert.match(fs.readFileSync(path.join(s.dir, 'LICENSE'), 'utf8'), /Copyright \(c\) \d{4} Ana Pérez/);
+  for (const l of ['en', 'es', 'pt']) assert.ok(fs.existsSync(path.join(s.dir, 'locales', `${l}.json`)));
+  assert.ok(!fs.readFileSync(path.join(s.dir, 'index.jsx'), 'utf8').includes('__'), 'no placeholders left');
+});
+
+test('new: refuses official ids, bad licences, an existing folder', () => {
+  assert.throws(() => scaffold({ name: 'Classic', dir: tmp(), author: 'x' }), /LordOS theme's id/);
+  assert.throws(() => scaffold({ name: 'Ok', dir: tmp(), author: 'x', license: 'not a licence!' }), /SPDX/);
+  const s = fresh('Twice');
+  assert.throws(() => scaffold({ name: 'Twice', dir: path.dirname(s.dir), author: 'x' }), /isn't empty/);
+  assert.equal(slug('Ñandú Glass — Pro!'), 'nandu-glass-pro');
+});
+
+test('check: forbidden code is caught', () => {
+  const s = fresh();
+  write(s.dir, 'components/Bad.jsx', [
+    "import x from 'lodash';",
+    "import y from '../../outside.js';",
+    "const m = import('./a.js');",
+    'eval("1");',
+    'const f = new Function("return 1");',
+    'globalThis.foo = 1;',
+    "fetch('https://example.org/x');",
+    "lord.term.create();",
+    "lord.fs.write('/tmp/x', '');",
+    "const L = lord;",
+    "const k = lord['te' + 'rm'];",
+    "setTimeout('alert(1)', 10);",
+    "const _0xabc1 = 1;",
+    "lord.wayland.focus(1);",
+    "const ok = lord.getLayout(1);",
+    "const s = atob('aGk=');",
+  ].join('\n'));
+  const r = checkTheme(s.dir);
+  const e = rules(r);
+  for (const want of ['imports.package', 'imports.outside', 'code.dynamicImport', 'code.eval', 'code.function', 'code.globalThis', 'code.network',
+    'code.url', 'lord.forbidden', 'lord.alias', 'lord.dynamic', 'code.timerString', 'code.obfuscated', 'code.decode']) assert.ok(e.includes(want), `${want} missing in ${e}`);
+  assert.ok(rules(r, 'warning').includes('lord.direct'));
+  assert.ok(!r.findings.some((f) => f.message.includes('lord.getLayout')));
+});
+
+test('check: comments and t() keys are not false positives', () => {
+  const s = fresh();
+  write(s.dir, 'components/Fine.jsx', [
+    "// Inspired by https://example.org — eval( and fetch( in a comment are fine",
+    "import { View, Text, t } from '@lordos/sdk';",
+    "export const Fine = () => (<View accessibilityLabel={t('theme-test-glass.bar.apps')}><Text>{t('theme-test-glass.bar.window')}</Text><Text>✓ · 42</Text></View>);",
+    "export const hint = { label: 'CPU', hint: 'Alt+F4' };",
+    "if (typeof lord !== 'undefined') lord.setStyle(1, 'opacity', 1);",
+  ].join('\n'));
+  const r = checkTheme(s.dir);
+  assert.equal(r.errors, 0, JSON.stringify(r.findings.filter((f) => f.level === 'error')));
+});
+
+test('check: visible text not through t(), unknown keys, RTL hints', () => {
+  const s = fresh();
+  write(s.dir, 'components/Text.jsx', [
+    "import { View, Text, t } from '@lordos/sdk';",
+    "export const A = () => (<View><Text>Hello world</Text><View title=\"Close window\" /><Text style={{ textAlign: 'left', marginLeft: 4 }}>{t('theme-test-glass.nope')}</Text></View>);",
+    "export const items = [{ label: 'Open the thing' }];",
+  ].join('\n'));
+  const r = checkTheme(s.dir);
+  const lit = r.findings.filter((f) => f.rule === 'i18n.literal');
+  assert.ok(lit.some((f) => f.level === 'error' && /Hello world/.test(f.message)));
+  assert.ok(lit.some((f) => f.level === 'error' && /Close window/.test(f.message)));
+  assert.ok(lit.some((f) => f.level === 'warning' && /Open the thing/.test(f.message)));
+  assert.ok(rules(r).includes('i18n.unknown'));
+  assert.ok(rules(r, 'warning').includes('rtl.textAlign'));
+  assert.ok(rules(r, 'warning').includes('rtl.edges'));
+});
+
+test('check: manifest, licence and provenance', () => {
+  const s = fresh();
+  edit(s.dir, 'theme.json', (j) => JSON.stringify({ ...JSON.parse(j), community: false, author: 'author pending', license: 'MIT OR', version: 'v1', hidden: true, extra: 1,
+    description: 'Inspired by Somebody (someone/shell).' }));
+  fs.rmSync(path.join(s.dir, 'THIRD_PARTY.md'));
+  fs.rmSync(path.join(s.dir, 'LICENSE'));
+  const r = checkTheme(s.dir);
+  const e = rules(r);
+  for (const want of ['manifest.community', 'manifest.author', 'manifest.license', 'manifest.version', 'manifest.hidden', 'license.file', 'provenance.credits']) assert.ok(e.includes(want), want);
+  assert.ok(rules(r, 'warning').includes('manifest.unknown'));
+});
+
+test('check: files — links, types, names, sizes, fake images', () => {
+  const s = fresh();
+  fs.symlinkSync('/etc/passwd', path.join(s.dir, 'assets-link'));
+  write(s.dir, 'assets/logo.svg', '<svg/>');
+  write(s.dir, 'assets/fake.png', 'not a png');
+  write(s.dir, 'assets/my file.png', 'x');
+  write(s.dir, 'tool.mjs', 'export {}');
+  fs.writeFileSync(path.join(s.dir, 'big.js'), `export const x = 1;\n${'// pad\n'.repeat(50000)}`);
+  write(s.dir, 'theme.bundle.js', 'prebuilt');
+  write(s.dir, '.DS_Store', 'x');
+  const r = checkTheme(s.dir);
+  const e = rules(r);
+  for (const want of ['files.link', 'files.type', 'files.image', 'files.name', 'files.size']) assert.ok(e.includes(want), want);
+  assert.ok(rules(r, 'info').includes('files.ignored'));
+  assert.ok(rules(r, 'warning').includes('files.hidden'));
+  assert.ok(!r.files.includes('theme.bundle.js'));
+});
+
+test('check: translations — core languages, missing keys, placeholders, unknown language', () => {
+  const s = fresh();
+  fs.rmSync(path.join(s.dir, 'locales', 'pt.json'));
+  edit(s.dir, 'locales/es.json', (j) => { const o = JSON.parse(j); delete o['bar.apps']; o['window.close'] = 'Cerrar {x}'; return JSON.stringify(o); });
+  write(s.dir, 'locales/xx.json', '{}');
+  const r = checkTheme(s.dir);
+  const e = rules(r);
+  for (const want of ['i18n.core', 'i18n.missing', 'i18n.placeholder', 'i18n.file']) assert.ok(e.includes(want), want);
+});
+
+test('check: a missing folder and a bad id', () => {
+  assert.equal(checkTheme(path.join(tmp(), 'nope')).errors, 1);
+  const d = path.join(tmp(), 'bad id!');
+  fs.mkdirSync(d);
+  assert.ok(rules(checkTheme(d)).includes('id'));
+});
+
+test('check: the CLI exits 0 on the scaffold, 1 on errors, 2 on bad usage', () => {
+  const s = fresh();
+  const run = (...a) => spawnSync(process.execPath, [path.join(KIT, 'scripts', 'check.mjs'), ...a], { encoding: 'utf8' });
+  assert.equal(run(s.dir).status, 0);
+  assert.equal(run(s.dir, '--strict').status, 1);       // the 35-language warning
+  const j = JSON.parse(run(s.dir, '--json').stdout);
+  assert.equal(j.errors, 0);
+  write(s.dir, 'x.js', 'eval("1")');
+  assert.equal(run(s.dir).status, 1);
+  assert.equal(run().status, 2);
+});
+
+// ---------- zip + package ----------
+
+test('zip: round trip, CRC, reproducible', () => {
+  assert.equal(crc32(Buffer.from('123456789')), 0xcbf43926);
+  const entries = [{ name: 'a/x.txt', data: Buffer.from('hello '.repeat(100)) }, { name: 'a/y.bin', data: Buffer.from([0, 1, 2, 255]) }];
+  const z1 = writeZip(entries), z2 = writeZip(entries);
+  assert.ok(z1.equals(z2));
+  const back = readZip(z1);
+  assert.deepEqual(back.map((e) => e.name), ['a/x.txt', 'a/y.bin']);
+  assert.ok(back[0].data.equals(entries[0].data));
+  const unzip = spawnSync('unzip', ['-tq', '-'], { input: z1 });
+  if (!unzip.error) {
+    const f = path.join(tmp(), 't.zip');
+    fs.writeFileSync(f, z1);
+    assert.equal(spawnSync('unzip', ['-tq', f]).status, 0);
+  }
+});
+
+test('package: source only, a manifest with SHA-256, refuses errors', () => {
+  const s = fresh();
+  write(s.dir, 'theme.bundle.js', 'built');
+  write(s.dir, 'screenshots/en-dark-1-desktop.png', fs.readFileSync(path.join(KIT, '.claude-plugin', 'icon.png')));
+  const p = packageTheme(s.dir);
+  assert.ok(p.ok);
+  const files = readZip(fs.readFileSync(p.file));
+  const names = files.map((f) => f.name);
+  assert.ok(names.includes('test-glass/MANIFEST.json'));
+  assert.ok(names.includes('test-glass/index.jsx'));
+  assert.ok(!names.some((n) => n.includes('theme.bundle.js') || n.includes('screenshots/')));
+  const m = JSON.parse(files.find((f) => f.name.endsWith('MANIFEST.json')).data);
+  assert.equal(m.kind, 'lordos-community-theme');
+  assert.equal(m.files.length, names.length - 1);
+  assert.equal(fs.readFileSync(`${p.file}.sha256`, 'utf8').split(' ')[0], p.sha256);
+  const again = packageTheme(s.dir);
+  assert.equal(again.sha256, p.sha256, 'reproducible');
+  write(s.dir, 'x.js', 'eval("1")');
+  assert.equal(packageTheme(s.dir).ok, false);
+});
+
+// ---------- publish ----------
+
+test('publish: the issue has every section and sends nothing', () => {
+  const s = fresh();
+  write(s.dir, 'screenshots/en-dark-1-desktop.png', fs.readFileSync(path.join(KIT, '.claude-plugin', 'icon.png')));
+  packageTheme(s.dir);
+  const x = issueText(s.dir, { images: 'https://raw.githubusercontent.com/o/r/abc/screenshots', pkg: 'https://example.org/t.zip', source: 'https://github.com/o/r' });
+  assert.equal(x.title, 'New desktop style: Test Glass');
+  for (const h of ['## Screenshots', '## How to try it', '## Provenance', '## Check report', '## Tested']) assert.ok(x.body.includes(h), h);
+  assert.ok(x.body.includes('screenshots/en-dark-1-desktop.png'));
+  assert.ok(x.body.includes('development build'));
+  assert.match(x.body, /SHA-256 `[0-9a-f]{64}`/);
+  const y = issueText(s.dir, {});
+  assert.ok(y.missing.images && y.missing.package);
+});
+
+// ---------- build (without a real checkout) ----------
+
+test('build: copies source and locales into a checkout, never over an official theme', () => {
+  const s = fresh();
+  const src = tmp();
+  for (const l of ['en', 'es', 'pt', 'ar']) fs.mkdirSync(path.join(src, 'assets', 'locales', l), { recursive: true });
+  fs.mkdirSync(path.join(src, 'themes', 'classic'), { recursive: true });
+  write(s.dir, 'theme.bundle.js', 'old');
+  const r = installIntoCheckout(s.dir, src);
+  assert.ok(fs.existsSync(path.join(src, 'themes', 'test-glass', 'index.jsx')));
+  assert.ok(!fs.existsSync(path.join(src, 'themes', 'test-glass', 'theme.bundle.js')));
+  assert.deepEqual(r.locales.sort(), ['en', 'es', 'pt']);
+  assert.ok(fs.existsSync(path.join(src, 'assets', 'locales', 'es', 'theme-test-glass.json')));
+  installIntoCheckout(s.dir, src);       // again: its own copy is replaced
+  const clash = path.join(tmp(), 'classic');
+  fs.cpSync(s.dir, clash, { recursive: true });
+  assert.throws(() => installIntoCheckout(clash, src), /wasn't put there/);
+});
+
+// ---------- docs snapshot ----------
+
+test('docs: the snapshot is there and consistent', () => {
+  const ref = path.join(KIT, 'skills', 'lordos-wayland-reference', 'references');
+  const snap = JSON.parse(fs.readFileSync(path.join(ref, 'SNAPSHOT.json'), 'utf8'));
+  const conf = JSON.parse(fs.readFileSync(path.join(ref, 'data', 'wayland-conformance.json'), 'utf8'));
+  assert.equal(conf.protocols.length, conf.summary.protocols);
+  assert.equal(snap.conformance.protocols, conf.summary.protocols);
+  assert.ok(fs.readFileSync(path.join(ref, 'conformance-summary.md'), 'utf8').includes(`${conf.summary.protocols} globals scored`));
+  assert.throws(() => cutWayland('# nothing'), /missing/);
+  assert.ok(cutWayland('x\n## Protocol table (generated)\nT\n## Conformance\nC\n## Next\nN').includes('C'));
+  assert.ok(!cutWayland('x\n## Protocol table (generated)\nT\n## Conformance\nC\n## Next\nN').includes('## Next'));
+});
+
+test('misc: versions and languages', () => {
+  assert.ok(compareVersions('0.8.9.6.2', '0.8.9.6.1+ws155') > 0);
+  assert.equal(compareVersions('0.8.9.6.2', '0.8.9.6.2-beta'), 0);
+  assert.equal(LANGUAGES.length, 35);
+});
+
+test('plugin: manifests and skill frontmatter', () => {
+  const plugin = JSON.parse(fs.readFileSync(path.join(KIT, '.claude-plugin', 'plugin.json'), 'utf8'));
+  const market = JSON.parse(fs.readFileSync(path.join(KIT, '.claude-plugin', 'marketplace.json'), 'utf8'));
+  assert.equal(market.plugins[0].name, plugin.name);
+  assert.equal(market.plugins[0].version, plugin.version);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(KIT, 'package.json'), 'utf8')).version, plugin.version);
+  for (const d of fs.readdirSync(path.join(KIT, 'skills'))) {
+    const text = fs.readFileSync(path.join(KIT, 'skills', d, 'SKILL.md'), 'utf8');
+    const fm = /^---\nname: ([^\n]+)\ndescription: ([^\n]+)\n---\n/.exec(text);
+    assert.ok(fm, `${d}: frontmatter`);
+    assert.equal(fm[1], d);
+    assert.ok(fm[2].length > 80 && fm[2].length < 1024, `${d}: description length ${fm[2].length}`);
+    for (const ref of text.matchAll(/`(references\/[^`\s*]+\.(?:md|json))`/g)) assert.ok(fs.existsSync(path.join(KIT, 'skills', d, ref[1])), `${d}: ${ref[1]}`);
+  }
+});

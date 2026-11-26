@@ -1,0 +1,463 @@
+#!/usr/bin/env node
+// check.mjs — the static checks LordOS plans to run when a community theme is installed from a file (part 2 of
+// LordOS's community themes plan), run on a theme's source folder before it is shared.
+//
+//   node scripts/check.mjs <theme folder> [--json] [--strict] [--lordos <LordOS checkout>]
+//
+// Exit status: 0 no errors (warnings allowed; --strict fails on them too), 1 errors found, 2 bad usage.
+// With a LordOS checkout (--lordos or $LORDOS_SRC) keys of LordOS's own catalogs (shell.*, …) are checked against its
+// English catalog too. The rules and why each exists: skills/lordos-theme-authoring/references/checks.md.
+import fs from 'node:fs';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { scan } from './lib/lex.mjs';
+import { walk, readJson, LANGUAGES, CORE_LANGUAGES, THEME_ID, themeNamespace, lordosSource, LORDOS_VERSION, KIT_VERSION, compareVersions } from './lib/common.mjs';
+
+// ---- limits (also in references/checks.md) ----
+export const LIMITS = {
+  files: 400,                 // files in the theme
+  total: 20 * 1024 * 1024,    // bytes, everything
+  code: 256 * 1024,           // one .js/.jsx file
+  json: 256 * 1024,           // one .json file (theme.json: 4 KB, lord-server reads no more)
+  themeJson: 4096,
+  image: 5 * 1024 * 1024,     // one PNG/JPEG
+  text: 256 * 1024,           // .md, .txt, LICENSE…
+  line: 2000,                 // characters on one line of code: more is minified or obfuscated
+  stringLiteral: 4000,        // one string literal in code
+  depth: 6,                   // folder levels
+  pathLength: 160,
+  screenshots: 12,
+};
+const CODE_EXT = new Set(['.js', '.jsx']);
+const IMAGE_EXT = new Set(['.png', '.jpg', '.jpeg']);
+const TEXT_EXT = new Set(['.md', '.txt']);
+const TEXT_NAMES = new Set(['LICENSE', 'NOTICE', 'COPYING', 'AUTHORS']);
+const SEGMENT = /^[A-Za-z0-9_][A-Za-z0-9._-]*$/;
+
+// theme.json fields LordOS 0.8.9.6.2 reads (sdk/thememeta.js, docs/THEMES-GUIDE.md) plus the kit's proposed minLordOS
+// (proposals/theme-json-min-lordos.md: LordOS ignores it until that lands).
+const KNOWN_FIELDS = new Set(['name', 'description', 'hidden', 'community', 'author', 'license', 'version', 'sketch', 'options',
+  'desktopArrows', 'displayApps', 'wallpaper', 'minLordOS']);
+const SKETCH = ['rail', 'pills', 'frame', 'menubar', 'dock', 'taskbar'];
+const LABEL = /^shell\.[A-Za-z0-9_.-]{1,80}$/;
+const KEY = /^[A-Za-z][A-Za-z0-9]{0,31}$/;
+const VALUE = /^[a-z][a-z0-9-]{0,23}$/;
+const LICENSE = /^[A-Za-z0-9.+-]{1,40}( (OR|AND|WITH) [A-Za-z0-9.+-]{1,40}){0,3}$/;
+const VERSION = /^[0-9]{1,5}(\.[0-9]{1,5}){0,3}([-+][0-9A-Za-z.-]{1,20})?$/;
+// eslint-disable-next-line no-control-regex
+const UNSAFE_TEXT = /[\u0000-\u001f\u007f-\u009f‎‏‪-‮⁦-⁩]/;
+
+// Imports a theme may use. @lordos/apps is the build's virtual module of LordOS's native apps: every theme passes it
+// to configureWindows (proposals/allowed-imports.md asks LordOS to name it in the plan's list too).
+const ALLOWED_IMPORTS = new Set(['react', '@lordos/sdk', '@lordos/apps']);
+
+// Direct lord.* calls. The SDK wraps what a desktop needs; part 2 gives themes a restricted lord.* and these lists
+// follow what it will and won't have (docs/drafts/COMMUNITY-THEMES.md, part 2, item 3).
+const LORD_UI = new Set(['getLayout', 'setStyle', 'measureText', 'now', 'log', 'screen', 'text']);
+const LORD_FORBIDDEN = {
+  term: 'the terminal', fs: 'files', admin: 'administrator actions', perms: 'permission answers', pkg: 'packages',
+  broker: "isolated apps' broker", apps: 'launching programs (use launchApp from @lordos/sdk)', vault: 'the password vault',
+  greeter: 'the login screen', themes: 'switching themes', exec: 'running commands', spawn: 'running commands',
+  codesig: 'the verified-code check', session: 'the session (use session from @lordos/sdk)', vm: 'virtual machines',
+  clipboard: 'the clipboard', keyboard: 'keyboard layouts (use keyboard from @lordos/sdk)', net: 'the network (use the SDK models)',
+  portal: 'the desktop portal', remote: 'remote access', rdesk: 'remote desktop', cloud: 'cloud accounts', mail: 'mail',
+};
+const VISIBLE_PROPS = /^(label|accessibilityLabel|title|placeholder|hint|alt|tooltip|text|message|caption|description|subtitle|aria-label|confirmLabel|cancelLabel|okLabel|emptyText|header)$/;
+const WORDS = /\p{L}{2,}/u;
+const SHORTCUT = /^[❖⌥⌃⇧⌘↑↓←→\s]*((Ctrl|Alt|Shift|Meta|Super|Esc|Tab|Enter|Space|Del|Home|End|F\d{1,2}|[A-Z0-9])[+\s]?)+$/;
+
+// ---------------------------------------------------------------------------------------------------------------
+
+export function checkTheme(dir, opts = {}) {
+  aliasMap.clear();
+  const findings = [];
+  const add = (level, rule, file, line, message) => findings.push({ level, rule, file: file || null, line: line || null, message });
+  const abs = path.resolve(dir);
+  const id = path.basename(abs);
+  const result = { theme: id, dir: abs, kit: KIT_VERSION, lordos: LORDOS_VERSION, findings, files: [], meta: null };
+  if (!fs.existsSync(abs) || !fs.statSync(abs).isDirectory()) { add('error', 'folder', null, null, `${abs} is not a folder`); result.errors = 1; result.warnings = 0; return result; }
+  if (!THEME_ID.test(id)) add('error', 'id', null, null, `the folder name "${id}" is the theme's id: letters, digits, - and _ only, at most 26 characters`);
+
+  // ---- files ----
+  const entries = walk(abs);
+  let total = 0, count = 0;
+  for (const e of entries) {
+    if (e.ignored) { add('info', 'files.ignored', e.rel, null, `${e.rel} is generated or local: never checked, never packaged`); continue; }
+    const segs = e.rel.split('/');
+    if (e.kind === 'link') { add('error', 'files.link', e.rel, null, 'links are not allowed (a link could point outside the theme)'); continue; }
+    if (e.kind === 'other') { add('error', 'files.special', e.rel, null, 'only regular files and folders are allowed'); continue; }
+    if (segs.some((s) => s.startsWith('.'))) { add('warning', 'files.hidden', e.rel, null, 'hidden files are left out of the package'); continue; }
+    if (segs.some((s) => !SEGMENT.test(s)) || e.rel.length > LIMITS.pathLength) {
+      add('error', 'files.name', e.rel, null, `use only letters, digits, ".", "-" and "_" in names (no spaces, no ".."), at most ${LIMITS.pathLength} characters`);
+      continue;
+    }
+    if (segs.length > LIMITS.depth) add('error', 'files.depth', e.rel, null, `at most ${LIMITS.depth} folder levels`);
+    if (e.kind === 'dir') continue;
+    count++; total += e.size;
+    result.files.push(e.rel);
+    const ext = path.extname(e.rel).toLowerCase();
+    const base = path.basename(e.rel);
+    let max = 0;
+    if (CODE_EXT.has(ext)) max = LIMITS.code;
+    else if (ext === '.json') max = e.rel === 'theme.json' ? LIMITS.themeJson : LIMITS.json;
+    else if (IMAGE_EXT.has(ext)) max = LIMITS.image;
+    else if (TEXT_EXT.has(ext) || TEXT_NAMES.has(base)) max = LIMITS.text;
+    else {
+      const why = ext === '.svg' ? ' (LordOS draws PNG and JPEG only)' : ext === '.mjs' || ext === '.ts' || ext === '.tsx' ? ' (write .js or .jsx)' : '';
+      add('error', 'files.type', e.rel, null, `file type not allowed${why}: code .js/.jsx, data .json, images .png/.jpg, text .md/.txt/LICENSE/NOTICE`);
+      continue;
+    }
+    if (e.size > max) add('error', 'files.size', e.rel, null, `${e.size} bytes; the limit for this kind of file is ${max}`);
+    if (IMAGE_EXT.has(ext)) checkImage(e, add);
+  }
+  if (count > LIMITS.files) add('error', 'files.count', null, null, `${count} files; at most ${LIMITS.files}`);
+  if (total > LIMITS.total) add('error', 'files.total', null, null, `${total} bytes in all; at most ${LIMITS.total}`);
+  for (const need of ['theme.json', 'index.jsx']) if (!result.files.includes(need)) add('error', 'files.required', need, null, `${need} is required`);
+  const shots = result.files.filter((f) => f.startsWith('screenshots/'));
+  if (shots.length > LIMITS.screenshots) add('error', 'files.screenshots', 'screenshots/', null, `${shots.length} screenshots; at most ${LIMITS.screenshots}`);
+  for (const s of shots) if (!/\.png$/i.test(s)) add('error', 'files.screenshots', s, null, 'screenshots are PNG');
+
+  // ---- theme.json ----
+  const meta = checkManifest(abs, id, add);
+  result.meta = meta;
+
+  // ---- licence and provenance ----
+  checkLicence(abs, result.files, meta, add);
+
+  // ---- translations ----
+  const catalogs = checkLocales(abs, id, result.files, add);
+
+  // ---- code ----
+  let src = null;
+  try { src = lordosSource(opts.args || []); } catch (e) { add('warning', 'lordos', null, null, e.message); }
+  if (opts.lordos) src = opts.lordos;
+  const keys = [];
+  const seen = { startShell: false, configureWindows: false, ThemeProvider: false, AppHost: false, WindowShell: false, direction: false };
+  for (const f of result.files.filter((x) => CODE_EXT.has(path.extname(x)))) checkCode(abs, f, result.files, add, keys, seen);
+  if (result.files.includes('index.jsx')) {
+    const idx = fs.readFileSync(path.join(abs, 'index.jsx'), 'utf8');
+    if (!/\bstartShell\s*\(/.test(scan(idx).masked)) add('error', 'shell.startShell', 'index.jsx', null, 'index.jsx must end with startShell(<App />)');
+  }
+  if (!seen.configureWindows) add('error', 'shell.configureWindows', null, null, 'call configureWindows({ apps, workArea, chrome }) so windows know their work area');
+  if (!seen.ThemeProvider) add('error', 'shell.ThemeProvider', null, null, 'wrap the desktop in <ThemeProvider tokens={…}>: apps read their colours from it');
+  if (!seen.AppHost) add('error', 'shell.AppHost', null, null, 'draw each window\'s content with <AppHost id={w.id} focused={…} />');
+  if (!seen.WindowShell) add('warning', 'shell.WindowShell', null, null, 'build frames on <WindowShell>: it gives the resize edges and the C-side move');
+
+  // ---- t() keys ----
+  checkKeys(keys, id, catalogs, src, add);
+
+  findings.sort((a, b) => order(a.level) - order(b.level) || String(a.file).localeCompare(String(b.file)) || (a.line || 0) - (b.line || 0));
+  result.errors = findings.filter((f) => f.level === 'error').length;
+  result.warnings = findings.filter((f) => f.level === 'warning').length;
+  return result;
+}
+const order = (l) => ({ error: 0, warning: 1, info: 2 }[l]);
+
+function checkImage(e, add) {
+  const fd = fs.openSync(e.abs, 'r');
+  const b = Buffer.alloc(8);
+  fs.readSync(fd, b, 0, 8, 0);
+  fs.closeSync(fd);
+  const png = b.equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+  const jpg = b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff;
+  const ext = path.extname(e.rel).toLowerCase();
+  if ((ext === '.png' && !png) || (ext !== '.png' && !jpg)) add('error', 'files.image', e.rel, null, 'the file is not the image its extension says');
+}
+
+function checkManifest(abs, id, add) {
+  const f = path.join(abs, 'theme.json');
+  if (!fs.existsSync(f)) return null;
+  let m;
+  try { m = readJson(f); } catch (e) { add('error', 'manifest.json', 'theme.json', null, `not valid JSON: ${e.message}`); return null; }
+  if (!m || typeof m !== 'object' || Array.isArray(m)) { add('error', 'manifest.object', 'theme.json', null, 'theme.json must be a JSON object'); return null; }
+  const err = (field, msg) => add('error', `manifest.${field}`, 'theme.json', null, msg);
+  const warn = (field, msg) => add('warning', `manifest.${field}`, 'theme.json', null, msg);
+  for (const k of Object.keys(m)) if (!KNOWN_FIELDS.has(k)) warn('unknown', `"${k}" is not a field LordOS reads; Settings drops it`);
+  const text = (v, max) => typeof v === 'string' && !UNSAFE_TEXT.test(v) && v.trim() && [...v.trim()].length <= max;
+  if (!text(m.name, 48)) err('name', '"name": plain text on one line, at most 48 characters');
+  if (!text(m.description, 160)) err('description', '"description": one sentence of plain text, at most 160 characters');
+  if (m.hidden === true) err('hidden', '"hidden": true keeps the theme out of Settings; a shared theme must be listed');
+  if (m.community !== true) err('community', '"community": true is required for a theme LordOS didn\'t make (Settings marks it "Community · unofficial")');
+  if (!text(m.author, 80) || /^author pending$/i.test(String(m.author).trim())) err('author', '"author": who made it, plain text, at most 80 characters (not "author pending")');
+  if (typeof m.license !== 'string' || !LICENSE.test(m.license)) err('license', '"license": an SPDX expression such as "MIT" or "MIT OR Apache-2.0"');
+  if (typeof m.version !== 'string' || !VERSION.test(m.version)) err('version', '"version": "1.0.0" style (1 to 4 numbers, optional -beta.1 or +build)');
+  if (m.minLordOS !== undefined) {
+    if (typeof m.minLordOS !== 'string' || !/^[0-9]{1,5}(\.[0-9]{1,5}){1,5}$/.test(m.minLordOS)) err('minLordOS', '"minLordOS": a LordOS version such as "0.8.9.6.2"');
+    else if (compareVersions(m.minLordOS, LORDOS_VERSION) < 0) warn('minLordOS', `"minLordOS" ${m.minLordOS} is older than ${LORDOS_VERSION}, the release this kit's rules were taken from`);
+  } else warn('minLordOS', `add "minLordOS": "${LORDOS_VERSION}" (the release the theme was made for; proposals/theme-json-min-lordos.md)`);
+  if (m.sketch !== undefined) {
+    if (!m.sketch || typeof m.sketch !== 'object' || Array.isArray(m.sketch)) err('sketch', '"sketch": an object of booleans');
+    else for (const [k, v] of Object.entries(m.sketch)) if (!SKETCH.includes(k) || typeof v !== 'boolean') warn('sketch', `"sketch.${k}": only ${SKETCH.join(', ')} with true or false`);
+  }
+  if (m.options !== undefined) {
+    if (!Array.isArray(m.options)) err('options', '"options": a list');
+    else {
+      if (m.options.length > 8) warn('options', 'Settings shows the first 8 options only');
+      m.options.forEach((o, i) => {
+        const at = `"options[${i}]"`;
+        if (!o || typeof o !== 'object' || !KEY.test(o.key)) return err('options', `${at}: "key" is a letter then up to 31 letters or digits`);
+        if (!LABEL.test(o.label || '')) warn('options', `${at}: "label" must be a shell.* key or Settings drops the option; a community theme can't add shell.* keys yet (proposals/theme-namespace-labels.md)`);
+        if (o.hint !== undefined && !LABEL.test(o.hint)) warn('options', `${at}: "hint" must be a shell.* key or Settings drops it`);
+        if (o.toggle !== true) {
+          const ok = Array.isArray(o.choices) ? o.choices.filter((c) => Array.isArray(c) && VALUE.test(c[0]) && LABEL.test(c[1])) : [];
+          if (ok.length < 2) warn('options', `${at}: needs "toggle": true or at least two valid "choices" [value, shell.* label]; Settings drops it`);
+        }
+      });
+    }
+  }
+  if (m.wallpaper !== undefined) {
+    const wp = m.wallpaper;
+    if (!wp || typeof wp !== 'object' || Array.isArray(wp)) err('wallpaper', '"wallpaper": { "default": <id>, "slideshow": true }');
+    else if (wp.default !== undefined && !(typeof wp.default === 'string' && (/^[a-z][a-z0-9-]{0,47}$/.test(wp.default) || /^cat:[a-z0-9][a-z0-9-]{0,47}$/.test(wp.default)))) {
+      warn('wallpaper', '"wallpaper.default": a wallpaper id (a built-in such as "crystal-crown", or a catalog picture "cat:<id>")');
+    }
+  }
+  for (const k of ['desktopArrows', 'displayApps']) if (m[k] !== undefined && typeof m[k] !== 'boolean') warn(k, `"${k}": true or false`);
+  return m;
+}
+
+function checkLicence(abs, files, meta, add) {
+  const lic = files.find((f) => /^(LICENSE|COPYING)(\.md|\.txt)?$/.test(f));
+  if (!lic) add('error', 'license.file', null, null, 'add a LICENSE file with the licence\'s full text and your copyright line');
+  const text = lic ? fs.readFileSync(path.join(abs, lic), 'utf8') : '';
+  const spdx = meta && typeof meta.license === 'string' ? meta.license : '';
+  if (/\bGPL\b|GPL-/.test(spdx)) {
+    add('warning', 'license.gpl', 'theme.json', null, 'LordOS ships its own code under MIT and never copies GPL code into a theme it distributes; a GPL theme can still be shared, but it can\'t move into the LordOS-themes repository as is');
+  }
+  if (lic && /^MIT\b/.test(spdx) && !/Permission is hereby granted, free of charge/.test(text)) add('warning', 'license.text', lic, null, '"license" says MIT but LICENSE doesn\'t hold the MIT text');
+  if (lic && !/copyright|©|\(c\)/i.test(text)) add('warning', 'license.copyright', lic, null, 'LICENSE has no copyright line');
+  // A port or a theme inspired by another project credits it (the provenance rule).
+  const said = `${meta?.description || ''} ${meta?.name || ''}`;
+  const credits = files.find((f) => /^(THIRD_PARTY|NOTICE|CREDITS)(\.md|\.txt)?$/.test(f));
+  if (/inspired by|port of|based on/i.test(said) && !credits) {
+    add('error', 'provenance.credits', 'theme.json', null, 'the description names another project: credit it in THIRD_PARTY.md (what was studied, what was written new, any reused code with its licence)');
+  }
+  if (credits) {
+    const c = fs.readFileSync(path.join(abs, credits), 'utf8');
+    const gplReuse = c.split('\n').some((ln) => /\bGPL\b|GPL-\d/i.test(ln) && /\b(copied|reused|vendored|taken from)\b/i.test(ln) && !/\b(never|not|no)\b/i.test(ln));
+    if (gplReuse) {
+      add('warning', 'provenance.gpl', credits, null, 'THIRD_PARTY.md mentions GPL code being reused: LordOS never takes GPL code into a theme it distributes');
+    }
+  } else add('warning', 'provenance.file', null, null, 'add THIRD_PARTY.md, even if it only says the theme is original work (the issue\'s provenance section is made from it)');
+}
+
+function checkLocales(abs, id, files, add) {
+  const ns = themeNamespace(id);
+  const out = { ns, en: null, langs: [] };
+  const locs = files.filter((f) => f.startsWith('locales/'));
+  for (const f of locs) {
+    const m = /^locales\/([A-Za-z-]+)\.json$/.exec(f);
+    if (!m || !LANGUAGES.includes(m[1])) { add('error', 'i18n.file', f, null, `locales/ holds <language>.json for LordOS's 35 languages (${LANGUAGES.join(', ')})`); continue; }
+    let c;
+    try { c = readJson(path.join(abs, f)); } catch (e) { add('error', 'i18n.json', f, null, `not valid JSON: ${e.message}`); continue; }
+    if (!c || typeof c !== 'object' || Array.isArray(c) || Object.values(c).some((v) => typeof v !== 'string')) { add('error', 'i18n.flat', f, null, 'a flat object of "key": "text"'); continue; }
+    for (const [k, v] of Object.entries(c)) {
+      if (!/^[A-Za-z0-9_.-]{1,96}$/.test(k)) add('error', 'i18n.key', f, null, `key "${k}": letters, digits, ".", "-", "_"`);
+      if (/[‪-‮⁦-⁩]/.test(v)) add('error', 'i18n.bidi', f, null, `"${k}": bidi override characters are not allowed`);
+    }
+    out.langs.push(m[1]);
+    out[m[1]] = c;
+  }
+  if (!locs.length) { add('warning', 'i18n.none', null, null, `no locales/: a theme with its own texts keeps them in locales/<language>.json, namespace "${ns}"`); return out; }
+  if (!out.en) { add('error', 'i18n.en', 'locales/en.json', null, 'English (locales/en.json) is required: it is the fallback for every language'); return out; }
+  for (const l of CORE_LANGUAGES) if (!out.langs.includes(l)) add('error', 'i18n.core', `locales/${l}.json`, null, `${l} is required (LordOS lists English, Spanish and Portuguese first; the project's rule is en, es and pt together)`);
+  const enKeys = Object.keys(out.en);
+  for (const l of out.langs.filter((x) => x !== 'en')) {
+    const c = out[l];
+    const missing = enKeys.filter((k) => !(k in c));
+    const extra = Object.keys(c).filter((k) => !(k in out.en));
+    if (missing.length) add('error', 'i18n.missing', `locales/${l}.json`, null, `${missing.length} key(s) missing: ${missing.slice(0, 6).join(', ')}${missing.length > 6 ? '…' : ''}`);
+    if (extra.length) add('warning', 'i18n.extra', `locales/${l}.json`, null, `${extra.length} key(s) not in English: ${extra.slice(0, 6).join(', ')}`);
+    for (const k of enKeys) {
+      if (!(k in c)) continue;
+      const ph = (s) => (String(s).match(/\{\w+\}/g) || []).sort().join();
+      if (ph(c[k]) !== ph(out.en[k])) add('error', 'i18n.placeholder', `locales/${l}.json`, null, `"${k}": placeholders differ from English (${ph(out.en[k]) || 'none'})`);
+    }
+  }
+  const have = out.langs.length;
+  if (have < LANGUAGES.length) {
+    const todo = LANGUAGES.filter((l) => !out.langs.includes(l));
+    add('warning', 'i18n.coverage', null, null, `${have} of ${LordosLangCount()} languages; LordOS ships every language complete. Still to translate: ${todo.join(', ')}`);
+  }
+  return out;
+}
+const LordosLangCount = () => LANGUAGES.length;
+
+function checkCode(abs, rel, files, add, keys, seen) {
+  const text = fs.readFileSync(path.join(abs, rel), 'utf8');
+  const r = scan(text);
+  const m = r.masked;
+  const lineOf = (pos) => { let l = 1; for (let k = 0; k < pos; k++) if (text.charCodeAt(k) === 10) l++; return l; };
+  const err = (rule, line, msg) => add('error', rule, rel, line, msg);
+  const warn = (rule, line, msg) => add('warning', rule, rel, line, msg);
+  for (const e of r.errors) err('code.syntax', e.line, e.message);
+
+  // obfuscation and minified code
+  text.split('\n').forEach((ln, i) => { if (ln.length > LIMITS.line) err('code.minified', i + 1, `a ${ln.length}-character line: ship readable source, not minified or generated code`); });
+  for (const s of r.strings) if (s.raw.length > LIMITS.stringLiteral) err('code.blob', s.line, `a ${s.raw.length}-character string literal: data belongs in a .json or an image, not hidden in code`);
+  const escapes = (text.match(/\\x[0-9a-fA-F]{2}|\\u[0-9a-fA-F]{4}/g) || []).length;
+  if (escapes > 40) warn('code.escapes', null, `${escapes} \\x/\\u escapes: write the characters themselves`);
+  for (const mm of m.matchAll(/\b_0x[0-9a-f]{3,}\b/g)) { err('code.obfuscated', lineOf(mm.index), 'obfuscated identifiers (_0x…)'); break; }
+
+  // imports
+  const imports = [];
+  for (const mm of m.matchAll(/\bimport\s*(?:[\w$*{}\s,]+?\s*from\s*)?(['"])/g)) imports.push({ pos: mm.index + mm[0].length - 1 });
+  for (const mm of m.matchAll(/\bexport\s*(?:\*|\{[^}]*\})\s*(?:as\s+[\w$]+\s*)?from\s*(['"])/g)) imports.push({ pos: mm.index + mm[0].length - 1 });
+  const strAt = new Map(r.strings.map((s) => [s.pos, s]));
+  for (const im of imports) {
+    const s = strAt.get(im.pos);
+    if (!s) continue;
+    s.isImport = true;
+    const spec = s.value;
+    if (spec.startsWith('./') || spec.startsWith('../')) {
+      const target = path.posix.normalize(path.posix.join(path.posix.dirname(rel), spec));
+      if (target.startsWith('../') || target === '..') { err('imports.outside', s.line, `"${spec}" points outside the theme folder`); continue; }
+      const cands = [target, `${target}.js`, `${target}.jsx`, `${target}/index.js`, `${target}/index.jsx`];
+      if (!cands.some((c) => files.includes(c))) err('imports.missing', s.line, `"${spec}" is not a file in the theme`);
+      else if (/\.json$/.test(target)) warn('imports.json', s.line, `"${spec}": importing JSON bundles it into the theme; fine for data, never for code`);
+    } else if (!ALLOWED_IMPORTS.has(spec)) {
+      err('imports.package', s.line, `"${spec}": a theme imports only react, @lordos/sdk, @lordos/apps and its own files`);
+    }
+    if (spec === '@lordos/sdk') {
+      const stmt = m.slice(Math.max(0, m.lastIndexOf('import', im.pos)), im.pos);
+      const alias = /\bt\s+as\s+([\w$]+)/.exec(stmt);
+      tAliases(rel).add(alias ? alias[1] : (/[{,\s]t\s*[,}]/.test(stmt) ? 't' : null));
+    }
+  }
+  for (const mm of m.matchAll(/\bimport\s*\(/g)) err('code.dynamicImport', lineOf(mm.index), 'dynamic import() is not allowed: import statically from your own files');
+  for (const mm of m.matchAll(/\brequire\s*\(/g)) err('code.require', lineOf(mm.index), 'require() is not allowed: use import');
+
+  // what a theme may not do
+  const forbid = [
+    [/\beval\s*\(/g, 'code.eval', 'eval() is not allowed'],
+    [/\bnew\s+Function\b|(?<![\w$.])Function\s*\(/g, 'code.function', 'Function() builds code from text: not allowed'],
+    [/\bglobalThis\b/g, 'code.globalThis', 'globalThis is off limits: use what @lordos/sdk exports'],
+    [/(?<![\w$.])window\s*(\.|\[)/g, 'code.global', 'no window: there is no browser, and the shell\'s globals are not a theme\'s'],
+    [/\b__lordos\b|\b__lordEvent\b/g, 'code.internal', 'LordOS internals (__lordos, __lordEvent) are not for themes'],
+    [/\b__proto__\b|\bconstructor\s*\.\s*constructor\b|\bconstructor\s*\[/g, 'code.prototype', 'prototype tricks are not allowed'],
+    [/\bReflect\s*\.\s*(set|defineProperty|setPrototypeOf)\b|\bObject\s*\.\s*(setPrototypeOf|defineProperty)\s*\(\s*(globalThis|lord\b|Object|Array|Function)/g, 'code.patch', 'patching built-ins or LordOS objects is not allowed'],
+    [/\b(fetch|XMLHttpRequest|WebSocket|EventSource|importScripts)\b/g, 'code.network', 'a theme doesn\'t reach the network; the SDK\'s models bring what a desktop shows'],
+    [/\bset(Timeout|Interval)\s*\(\s*['"`]/g, 'code.timerString', 'a timer with a string runs it as code: pass a function'],
+    [/\bwith\s*\(/g, 'code.with', '"with" is not allowed'],
+    [/\batob\s*\(|\bString\s*\.\s*fromCharCode\s*\(/g, 'code.decode', 'decoding hidden text (atob, String.fromCharCode) looks like obfuscation: write it plainly'],
+  ];
+  for (const [re, rule, msg] of forbid) for (const mm of m.matchAll(re)) err(rule, lineOf(mm.index), msg);
+  for (const mm of m.matchAll(/\bnew\s+Proxy\b/g)) warn('code.proxy', lineOf(mm.index), 'Proxy objects make code hard to review: keep them out of a theme if you can');
+
+  // lord.* used directly
+  for (const mm of m.matchAll(/(?<![\w$.])lord\s*(?:\.\s*([A-Za-z_$][\w$]*)|\[)/g)) {
+    const ns = mm[1];
+    const line = lineOf(mm.index);
+    if (!ns) { err('lord.dynamic', line, 'lord[…] with a computed name is not allowed'); continue; }
+    if (LORD_UI.has(ns)) continue;
+    if (LORD_FORBIDDEN[ns]) err('lord.forbidden', line, `lord.${ns}: ${LORD_FORBIDDEN[ns]} is out of a community theme's reach`);
+    else warn('lord.direct', line, `lord.${ns}: use the SDK instead; the restricted API for community themes (LordOS's part 2) may not have it`);
+  }
+  for (const mm of m.matchAll(/(?<![\w$.]|typeof\s)lord(?!\s*[.[])\b/g)) { err('lord.alias', lineOf(mm.index), 'don\'t pass the lord object around: call what you need through @lordos/sdk'); break; }
+  for (const mm of m.matchAll(/\bdismissNotification\s*\(/g)) warn('system.notifications', lineOf(mm.index), 'dismissNotification: only when the person dismisses one (a close button); a theme never hides system notifications by itself');
+
+  // strings: URLs, outside paths
+  const tset = tAliases(rel);
+  for (const s of r.strings) {
+    if (s.isImport) continue;
+    if (/^[a-z][a-z0-9+.-]{1,15}:\/\//i.test(s.value.trim())) err('code.url', s.line, `"${s.value.slice(0, 60)}": no remote URLs in a theme (links to your project go in README.md or THIRD_PARTY.md)`);
+    else if (/^data:/i.test(s.value)) warn('code.dataUri', s.line, 'a data: URI: put the image in assets/');
+    if (s.attr === 'src' || /^(\.\.\/|\/)/.test(s.value)) {
+      if (/(^|\/)\.\.(\/|$)/.test(s.value) || (s.attr === 'src' && s.value.startsWith('/'))) err('code.path', s.line, `"${s.value}": images come from assets/ (or LordOS's "asset:" pictures), never outside the theme`);
+    }
+    // visible text
+    if (!WORDS.test(s.value) || /^[a-z][\w-]*(\.[\w-]+)+$/.test(s.value) || s.dynamic) continue;
+    if (/^[A-Z0-9]{2,5}$/.test(s.value) || SHORTCUT.test(s.value)) continue;     // CPU, GPU, Alt+F4, ❖⌥Esc: not words to translate
+    const before = m.slice(Math.max(0, s.pos - 40), s.pos);
+    const inT = [...tset].filter(Boolean).some((a) => new RegExp(`(?<![\\w$.])${a.replace('$', '\\$')}\\s*\\(\\s*$`).test(before));
+    if (inT) continue;
+    if (s.kind === 'jsxattr' && VISIBLE_PROPS.test(s.attr)) err('i18n.literal', s.line, `${s.attr}="${s.value.slice(0, 40)}": visible text goes through t('…')`);
+    else if (s.kind !== 'jsxattr' && /(?:^|[{,\s])(label|title|placeholder|hint|tooltip|message|caption|description|subtitle)\s*:\s*$/.test(before)) {
+      warn('i18n.literal', s.line, `${/(\w+)\s*:\s*$/.exec(before)[1]}: '${s.value.slice(0, 40)}' looks like visible text: use t('…')`);
+    }
+  }
+  for (const x of r.jsxText) if (WORDS.test(x.value)) err('i18n.literal', x.line, `"${x.value.slice(0, 50)}": visible text goes through t('…')`);
+
+  // keys of this theme's own namespace written as plain strings (shortcut labels, tables): checked like t() keys
+  const ownNs = `${themeNamespace(path.basename(abs))}.`;
+  for (const s of r.strings) if (!s.dynamic && s.value.startsWith(ownNs) && /^[\w.-]+$/.test(s.value)) keys.push({ key: s.value, file: rel, line: s.line });
+
+  // the t() keys this file uses
+  for (const a of [...tset].filter(Boolean)) {
+    for (const mm of m.matchAll(new RegExp(`(?<![\\w$.])${a.replace('$', '\\$')}\\s*\\(\\s*(['"\`])`, 'g'))) {
+      const s = strAt.get(mm.index + mm[0].length - 1);
+      if (s && !s.dynamic) keys.push({ key: s.value, file: rel, line: s.line });
+    }
+  }
+
+  // right to left
+  for (const s of r.strings) if (/^(left|right)$/.test(s.value) && /textAlign\s*:\s*$/.test(m.slice(Math.max(0, s.pos - 24), s.pos))) warn('rtl.textAlign', s.line, `textAlign: '${s.value}' doesn't mirror: use 'start' or 'end'`);
+  for (const mm of m.matchAll(/\b(margin|padding)(Left|Right)\s*:/g)) warn('rtl.edges', lineOf(mm.index), `${mm[1]}${mm[2]} doesn't mirror: use ${mm[1]}Start/${mm[1]}End (or ${mm[1]}InlineStart/End) unless the side is physical`);
+  for (const mm of m.matchAll(/\bborder(Left|Right)(Width|Color)?\s*:/g)) warn('rtl.edges', lineOf(mm.index), `border${mm[1]}${mm[2] || ''} doesn't mirror: use borderStart/borderEnd unless the side is physical`);
+
+  for (const k of Object.keys(seen)) if (new RegExp(`\\b${k}\\b`).test(m)) seen[k] = true;
+}
+
+const aliasMap = new Map();
+function tAliases(rel) { if (!aliasMap.has(rel)) aliasMap.set(rel, new Set()); return aliasMap.get(rel); }
+
+function checkKeys(keys, id, catalogs, src, add) {
+  const ns = themeNamespace(id);
+  const english = new Map();
+  const unchecked = new Set();
+  for (const k of keys) {
+    const dot = k.key.indexOf('.');
+    if (dot < 0) { add('error', 'i18n.key', k.file, k.line, `t('${k.key}'): a key is "<namespace>.<key>"`); continue; }
+    const kns = k.key.slice(0, dot), rest = k.key.slice(dot + 1);
+    if (kns === ns) {
+      if (!catalogs.en) add('error', 'i18n.unknown', k.file, k.line, `t('${k.key}'): no locales/en.json to hold it`);
+      else if (!(rest in catalogs.en)) add('error', 'i18n.unknown', k.file, k.line, `t('${k.key}'): "${rest}" is not in locales/en.json`);
+      continue;
+    }
+    if (kns.startsWith('theme-')) { add('error', 'i18n.namespace', k.file, k.line, `t('${k.key}'): this theme's own namespace is "${ns}"`); continue; }
+    if (!src) { unchecked.add(kns); continue; }
+    if (!english.has(kns)) {
+      const f = path.join(src, 'assets', 'locales', 'en', `${kns}.json`);
+      english.set(kns, fs.existsSync(f) ? readJson(f) : null);
+    }
+    const cat = english.get(kns);
+    if (!cat) add('error', 'i18n.namespace', k.file, k.line, `t('${k.key}'): LordOS has no "${kns}" catalog`);
+    else if (!(rest in cat)) add('error', 'i18n.unknown', k.file, k.line, `t('${k.key}'): not in LordOS's ${kns} catalog (reuse an existing key or add it to locales/ under "${ns}")`);
+  }
+  if (unchecked.size) add('info', 'i18n.unchecked', null, null, `keys of LordOS's own catalogs (${[...unchecked].join(', ')}) were not checked: pass --lordos <checkout> or set LORDOS_SRC`);
+  // keys in locales/en.json nobody uses
+  if (catalogs.en) {
+    const used = new Set(keys.filter((k) => k.key.startsWith(`${ns}.`)).map((k) => k.key.slice(ns.length + 1)));
+    // theme.name and theme.description are for Settings (kit proposal theme-namespace-labels), not for code
+    const unused = Object.keys(catalogs.en).filter((k) => !used.has(k) && k !== 'theme.name' && k !== 'theme.description');
+    if (unused.length) add('info', 'i18n.unused', 'locales/en.json', null, `${unused.length} key(s) not used through t('${ns}.…') in code (fine if built dynamically): ${unused.slice(0, 6).join(', ')}`);
+  }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+
+export function formatReport(r, { color = false } = {}) {
+  const c = (code, s) => (color ? `\x1b[${code}m${s}\x1b[0m` : s);
+  const tag = { error: c('31;1', 'error  '), warning: c('33', 'warning'), info: c('2', 'info   ') };
+  const lines = [`lordos-theme-kit ${r.kit} check: ${r.theme} (rules of LordOS ${r.lordos})`, `  ${r.dir}`, ''];
+  for (const f of r.findings) lines.push(`${tag[f.level]} ${f.file ? `${f.file}${f.line ? `:${f.line}` : ''}: ` : ''}${f.message}  [${f.rule}]`);
+  if (r.findings.length) lines.push('');
+  lines.push(r.errors ? c('31;1', `${r.errors} error(s), ${r.warnings} warning(s): not ready to share`)
+    : c('32;1', `no errors, ${r.warnings} warning(s)${r.warnings ? '' : ': ready to share'}`));
+  return lines.join('\n');
+}
+
+async function main(argv) {
+  const args = argv.slice(2);
+  const dir = args.find((a, i) => !a.startsWith('--') && args[i - 1] !== '--lordos');
+  if (!dir || args.includes('--help')) {
+    console.error('usage: node scripts/check.mjs <theme folder> [--json] [--strict] [--lordos <LordOS checkout>]');
+    return 2;
+  }
+  const r = checkTheme(dir, { args });
+  if (args.includes('--json')) console.log(JSON.stringify(r, null, 2));
+  else console.log(formatReport(r, { color: process.stdout.isTTY }));
+  return r.errors || (args.includes('--strict') && r.warnings) ? 1 : 0;
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1] || '').href) main(process.argv).then((code) => process.exit(code));

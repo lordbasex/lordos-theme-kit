@@ -1,0 +1,14 @@
+{
+  "source": "a local LordOS checkout",
+  "ref": null,
+  "lordosVersion": "0.8.9.6.2",
+  "packageJsonVersion": "0.8.9.6.1",
+  "fetched": "2026-11-26",
+  "conformance": {
+    "date": "2026-11-23",
+    "commit": "535e79a07048303cf2c8fb08549111b68632ceaf",
+    "protocols": 48,
+    "mean": 100,
+    "x11Mean": 100
+  }
+}

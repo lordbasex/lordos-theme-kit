@@ -1,0 +1,96 @@
+# Anatomy of a theme (LordOS 0.8.9.6.2)
+
+Sources: LordOS `docs/THEMES-GUIDE.md` §2, `sdk/thememeta.js`, `sdk/theme.js`, `tools/build-theme.mjs`.
+
+## Files
+
+```
+<id>/
+  theme.json        name, description, community, author, license, version, minLordOS, sketch, options…
+  index.jsx         the entry point: configureWindows(…) at module level, ends with startShell(<App />)
+  tokens.js         makeTheme({ mode, accent, effects }) → the tokens (by convention)
+  components/       frame, bars, Dock, menus, panels (by convention)
+  assets/           PNG/JPEG the theme loads: <Image src="assets/x.png">
+  locales/<lang>.json   this theme's texts, namespace "theme-<id>" (the kit's convention, below)
+  LICENSE, THIRD_PARTY.md, README.md
+  screenshots/      PNGs for the issue (made by /lordos-theme screenshot; not in the package)
+```
+
+- **The id is the folder name**: letters, digits, `-`, `_` (LordOS allows 64; the kit keeps 26 so `theme-<id>` fits
+  the 32-character catalog name). Don't reuse an official id (`default`, `classic`, `workspaces`, `celeste`, `greeter`).
+- LordOS builds `theme.bundle.js` from `index.jsx` with esbuild (`tools/build-theme.mjs`), bundling React, the
+  runtime, the SDK and **every native app** (`@lordos/apps`) into it: a bundle is several MB (the kit's skeleton builds to about 4.3 MB on 0.8.9.6.2). The tool only builds
+  folders under `themes/` of its own tree, which is why `/lordos-theme build` copies the theme there.
+- Packaging (`tools/iso/mkdeb.sh`) keeps only `theme.json`, `theme.bundle.js` and `assets/`: keep images in `assets/`.
+
+## theme.json
+
+Read by lord-server as text of **at most 4 KB**; it is data, not code. `sdk/thememeta.js` checks each field and drops
+what is invalid.
+
+| Field | Value | Notes |
+|---|---|---|
+| `name` | plain text | Shown in Settings → Appearance (LordOS's own themes translate theirs through `shell.theme.<id>.name`) |
+| `description` | one sentence | Same |
+| `hidden` | `true` | Keeps it out of Settings (the login screen uses it). Never in a shared theme |
+| `community` | `true` | **Since 0.8.9.5.** The "Community · unofficial" badge and the Community filter |
+| `author` | ≤ 80 characters, one line, no control or bidi-override characters | Missing, invalid or `"author pending"` reads "Unknown author" |
+| `license` | SPDX: `"MIT"`, `"MIT OR Apache-2.0"` (≤ 4 terms joined by OR/AND/WITH) | Missing reads "Not stated" |
+| `version` | `1`, `1.2`, `1.2.3`, `1.2.3.4`, optional `-beta.1`/`+build` | "Version 1.2.3" |
+| `minLordOS` | `"0.8.9.6.2"` | **Proposed by the kit**, not read by LordOS yet (ignored harmlessly). The release the theme was made for |
+| `sketch` | `{ rail, pills, frame, menubar, dock, taskbar }` booleans | The drawn picture on the theme's card |
+| `options` | `[{ key, label, hint, choices: [[value, label]…], default }]` or `toggle: true` instead of `choices` (≤ 8, ≤ 6 choices) | `label`/`hint` must be **`shell.*` keys**: a community theme can only reuse existing ones today. Read with `themeOptionValue(settings, id, opt)` |
+| `desktopArrows` | `true` | Settings → Keyboard's ⌃-arrow switch for desktops (use `flowDesktopKeys`, `flowGrabs()`) |
+| `displayApps` | `true` | The theme offers the apps used on each display (`sdk/displayapps.js`) |
+| `wallpaper` | `{ "default": "<id>", "slideshow": true }` | The picture of a person who never chose one: any built-in id, or a catalog picture `cat:<id>` (0.8.9.6.2). Say the same in `tokens.defaultWallpaper` |
+
+A community theme declares `community`, `author`, `license`, `version` (the official themes declare none of them).
+
+## index.jsx
+
+```jsx
+import { startShell, configureWindows, ThemeProvider, useTrackedSettings, useWindows } from '@lordos/sdk';
+import { apps } from '@lordos/apps';                 // every native app, added by the build
+import { makeTheme } from './tokens.js';
+
+configureWindows({ apps, workArea: (d) => areaFor(d), chrome: { w: 2, h: TITLE_H + 2 } });   // module level
+
+function App() {
+  const [s] = useTrackedSettings();                  // re-renders only for the settings it reads
+  const t = makeTheme(s);
+  const { visible, focused } = useWindows();
+  return <ThemeProvider tokens={t}>{/* wallpaper, widgets, windows, layers */}</ThemeProvider>;
+}
+startShell(<App />);                                 // last
+```
+
+- `configureWindows({ apps, workArea, chrome, snap })`: `workArea(display) → { x, y, w, h }` without bars and Dock
+  (call it again in an effect when they change); `chrome` = what the frame adds, so Linux windows open at the size
+  they asked for (a function `() => ({ w, h, menu })` when a menu strip under the title bar adds height); `snap: true`
+  for window snapping.
+- `startShell(element)` switches to the person's chosen theme if needed, turns on the layers, reopens windows after a
+  theme switch, remounts on a language change, and adds the SDK's own surfaces (search, notification banners, prompts,
+  file chooser, print dialog, input method, fullscreen) and background services. A session starts on an empty
+  desktop: a theme opens no window of its own.
+- `useWindows()` → `{ windows, visible, focused, mounted }`. Windows carry `id, app, title, args, x, y, w, h, minimized,
+  maximized, snapped, fullscreen, pip, protected, windowMenu`. Use `wm.frame(w)`, `windowTitle(w)`, `windowIcon(w)`,
+  `getApp(w.id)`.
+
+## tokens.js: the contract with the apps
+
+Every app reads colours with `useTheme()`; missing keys fall back to Lord Flow's dark tokens. Tokens travel to
+isolated apps (broker) and to Linux apps (settings portal: mode, accent, button order), so **only plain JSON values**.
+
+Base tokens (apps use all of them): `mode` (`'dark'|'light'`), `accent` (`#rrggbb`), `text`, `textDim`, `windowBg`,
+`sidebarBg`, `separator` (usually translucent), `hover` (translucent), `control`, `inputBg`.
+
+Optional: `accents` (name → colour; use LordOS's names `azul violeta rosa naranja verde grafito` so the choice
+survives a switch), `wallpapers` (`lordosWallpapers` from the SDK + your own `{ id, nameKey, name, src, thumb,
+category, variants }`), `defaultWallpaper`, `radius`, shape tokens for the shared controls (`controlRadius`,
+`controlRadiusSmall`, `groupRadius`, `menuRadius`, `menuItemRadius`, `menuHighlight: 'accent'|'subtle'`,
+`selection: 'fill'|'indicator'`, `inputFocus: 'ring'|'underline'`, `buttonBorder`, `popupBg`, `focusRing`), scroll bars
+(`scrollThumb`, `scrollThumbHover`, `scrollRadius`, `scrollThumbBorder`), `gtkButtons` (`':minimize,maximize,close'` =
+GTK apps' buttons on the right). `ThemeProvider` adds `scrollBars` and `reduceMotion` from the settings. Your own extra
+keys pass through untouched.
+
+Build every token from `makeTheme({ mode, accent, effects })` on every render so Settings → Appearance applies at once.

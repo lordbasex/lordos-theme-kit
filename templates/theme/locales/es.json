@@ -1,0 +1,19 @@
+{
+  "theme.name": "__NAME__",
+  "theme.description": "__DESCRIPTION__",
+  "bar.apps": "Apps",
+  "bar.window": "Ventana",
+  "launcher.settings": "Configuración…",
+  "power.search": "Buscar",
+  "power.lock": "Bloquear pantalla",
+  "power.logout": "Cerrar sesión",
+  "power.restart": "Reiniciar…",
+  "power.shutdown": "Apagar…",
+  "window.close": "Cerrar",
+  "window.minimize": "Minimizar",
+  "window.maximize": "Maximizar",
+  "window.restore": "Restaurar",
+  "shortcuts.launcher": "Abrir el menú de apps",
+  "shortcuts.switchApps": "Cambiar de app",
+  "shortcuts.closeWindow": "Cerrar la ventana"
+}
