@@ -298,6 +298,22 @@ test('check: the scaffold builds with LordOS\'s own compiler (when a checkout is
   assert.equal(r.report.ok, true, JSON.stringify(r.report.findings.filter((f) => f.level === 'error')));
 });
 
+test('check: files the code and theme.json name must be there, and be what LordOS loads', () => {
+  const s = fresh();
+  const png = fs.readFileSync(path.join(KIT, '.claude-plugin', 'icon.png'));
+  fixture(s.dir, 'components/Assets.jsx', 'assets-refs.jsx');
+  for (const f of ['assets/wallpapers/day.png', 'assets/icons/a.png', 'images/logo.png']) write(s.dir, f, png);
+  edit(s.dir, 'theme.json', (j) => JSON.stringify({ ...JSON.parse(j), wallpaper: { default: 'assets/wallpapers/night.jpg' } }));
+  const r = checkTheme(s.dir);
+  const at = (rule) => r.findings.filter((f) => f.rule === rule).map((f) => `${f.file}:${f.line || ''}`);
+  assert.deepEqual(at('assets.missing').sort(), ['components/Assets.jsx:10', 'components/Assets.jsx:4', 'theme.json:']);
+  assert.deepEqual(at('assets.type').sort(), ['components/Assets.jsx:12', 'components/Assets.jsx:7', 'components/Assets.jsx:8']);
+  assert.deepEqual(at('assets.outside'), ['components/Assets.jsx:9']);
+  assert.ok(rules(r).includes('manifest.wallpaper'));
+  assert.ok(r.findings.some((f) => f.rule === 'files.image' && f.level === 'warning' && f.file === 'images/logo.png'));
+  assert.ok(!r.findings.some((f) => f.rule === 'i18n.literal' && /assets\//.test(f.message)), 'a file name is not visible text');
+});
+
 // ---------- zip + package ----------
 
 test('zip: round trip, CRC, reproducible', () => {

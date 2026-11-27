@@ -138,7 +138,11 @@ export function checkTheme(dir, opts = {}) {
       continue;
     }
     if (e.size > max) add('error', 'files.size', e.rel, null, `${e.size} bytes; the limit for this kind of file is ${max}`);
-    if (IMAGE_EXT.has(ext)) checkImage(e, add);
+    if (IMAGE_EXT.has(ext)) {
+      checkImage(e, add);
+      // lord-themec installs only assets/ images (screenshots/ go in the issue)
+      if (!e.rel.startsWith('assets/') && !e.rel.startsWith('screenshots/')) add('warning', 'files.image', e.rel, null, 'only images in assets/ are installed: LordOS never sees this one');
+    }
   }
   if (count > LIMITS.files) add('error', 'files.count', null, null, `${count} files; at most ${LIMITS.files}`);
   if (total > LIMITS.total) add('error', 'files.total', null, null, `${total} bytes in all; at most ${LIMITS.total}`);
@@ -169,9 +173,10 @@ export function checkTheme(dir, opts = {}) {
   const api = apiFor(loadApi(), meta && typeof meta.minLordOS === 'string' ? meta.minLordOS : LORDOS_VERSION);
   if (src) { try { api.checkout = generateApi(src); } catch (e) { add('warning', 'lordos', null, null, `${src}: ${e.message}`); } }
   result.api = api.release;
-  const ctx = { api, meta, used: new Set() };
+  const ctx = { api, meta, used: new Set(), src };
   for (const f of result.files.filter((x) => CODE_EXT.has(path.extname(x)))) checkCode(abs, f, result.files, add, keys, seen, ctx);
   checkCapabilities(meta, ctx, add);
+  checkManifestFiles(meta, result.files, add);
   if (result.files.includes('index.jsx')) {
     const idx = fs.readFileSync(path.join(abs, 'index.jsx'), 'utf8');
     if (!/\bstartShell\s*\(/.test(scan(idx).masked)) add('error', 'shell.startShell', 'index.jsx', null, 'index.jsx must end with startShell(<App />)');
@@ -254,7 +259,8 @@ function checkManifest(abs, id, add) {
     const wp = m.wallpaper;
     if (!wp || typeof wp !== 'object' || Array.isArray(wp)) err('wallpaper', '"wallpaper": { "default": <id>, "slideshow": true }');
     else if (wp.default !== undefined && !(typeof wp.default === 'string' && (/^[a-z][a-z0-9-]{0,47}$/.test(wp.default) || /^cat:[a-z0-9][a-z0-9-]{0,47}$/.test(wp.default)))) {
-      warn('wallpaper', '"wallpaper.default": a wallpaper id (a built-in such as "crystal-crown", or a catalog picture "cat:<id>")');
+      if (typeof wp.default === 'string' && /[/.]/.test(wp.default)) err('wallpaper', `"wallpaper.default": "${wp.default.slice(0, 60)}" is a file name; it takes a wallpaper id (a built-in such as "crystal-crown", or "cat:<id>"); a picture of the theme's own goes in tokens.wallpapers with src: "assets/…"`);
+      else warn('wallpaper', '"wallpaper.default": a wallpaper id (a built-in such as "crystal-crown", or a catalog picture "cat:<id>")');
     }
   }
   for (const k of ['desktopArrows', 'displayApps']) if (m[k] !== undefined && typeof m[k] !== 'boolean') warn(k, `"${k}": true or false`);
@@ -452,8 +458,10 @@ function checkCode(abs, rel, files, add, keys, seen, ctx) {
     if (s.attr === 'src' || /^(\.\.\/|\/)/.test(s.value)) {
       if (/(^|\/)\.\.(\/|$)/.test(s.value) || (s.attr === 'src' && s.value.startsWith('/'))) err('code.path', s.line, `"${s.value}": images come from assets/ (or LordOS's "asset:" pictures), never outside the theme`);
     }
+    checkAssetRef(s, files, ctx, (rule, msg) => err(rule, s.line, msg));
     // visible text
     if (!WORDS.test(s.value) || /^[a-z][\w-]*(\.[\w-]+)+$/.test(s.value) || s.dynamic) continue;
+    if (/^(\.\/|asset:)?[\w.-]+(\/[\w.-]+)+$/.test(s.value) || ASSET_EXT.test(s.value)) continue;      // a file name
     if (/^[A-Z0-9]{2,5}$/.test(s.value) || SHORTCUT.test(s.value)) continue;     // CPU, GPU, Alt+F4, ❖⌥Esc: not words to translate
     const before = m.slice(Math.max(0, s.pos - 40), s.pos);
     const inT = [...tset].filter(Boolean).some((a) => new RegExp(`(?<![\\w$.])${a.replace('$', '\\$')}\\s*\\(\\s*$`).test(before));
@@ -514,6 +522,48 @@ function checkCapabilities(meta, ctx, add) {
   const missing = new Map();
   for (const n of ctx.used) if (cap[n] && !declared.has(cap[n])) missing.set(cap[n], [...(missing.get(cap[n]) || []), n]);
   for (const [c, ns] of missing) add('warning', 'manifest.capabilities', 'theme.json', null, `the code uses ${ns.join(', ')} but "capabilities" doesn't list "${c}": without it LordOS gives a neutral value (nothing to show)`);
+}
+
+// ---- files a theme names ----
+const ASSET_EXT = /\.(png|jpe?g|gif|webp|bmp|svg|ttf|otf|woff2?|ico)$/i;
+const FONT_EXT = /\.(ttf|otf|woff2?)$/i;
+// A string that names a file of the theme ("assets/bg.png", "./assets/x.jpg", `assets/icons/${id}.png`) or of LordOS
+// ("asset:wallpapers/…", checked with a checkout): it must be there, and be something LordOS loads from a theme.
+function checkAssetRef(s, files, ctx, fail) {
+  const v = s.value.trim();
+  if (/^asset:/.test(v)) {
+    if (ctx.src && !s.dynamic && !fs.existsSync(path.join(ctx.src, 'assets', v.slice(6)))) fail('assets.missing', `"${v}": LordOS's assets/ has no ${v.slice(6)}`);
+    return;
+  }
+  if (/^[a-z][a-z0-9+.-]*:/i.test(v) || v.startsWith('/') || /(^|\/)\.\.(\/|$)/.test(v)) return;     // URLs and outside paths: code.url, code.path
+  const rel = v.replace(/^\.\//, '');
+  if (!(rel.startsWith('assets/') || ASSET_EXT.test(rel.replace(/\$\{…\}$/, ''))) || /\s/.test(rel) || !/^[\w.${}…/-]+$/.test(rel)) return;
+  if (!rel.includes('/') && !ASSET_EXT.test(rel)) return;
+  if (/^\.[a-z0-9]+$/i.test(rel)) return;                                   // name + '.png'
+  if (rel.endsWith('/')) {                                                   // 'assets/icons/' + name + '.png'
+    if (!s.dynamic && !files.some((f) => f.startsWith(rel))) fail('assets.missing', `"${v}": the theme has no ${rel} folder`);
+    return;
+  }
+  if (FONT_EXT.test(rel)) { fail('assets.type', `"${v}": a theme can't bring font files (LordOS loads none from a theme): name an installed family with fontFamily, or registerStylePack({ fonts })`); return; }
+  if (/\.svg$/i.test(rel)) { fail('assets.type', `"${v}": LordOS draws PNG and JPEG from a theme, not SVG`); return; }
+  if (s.dynamic) {
+    const re = new RegExp(`^${rel.split('${…}').map((x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('[^/]+')}$`);
+    if (rel.startsWith('assets/') && !files.some((f) => re.test(f))) fail('assets.missing', `\`${v}\`: no file in the theme matches it`);
+    return;
+  }
+  if (!files.includes(rel)) { fail('assets.missing', `"${v}" is not a file in the theme (images go in assets/)`); return; }
+  if (!rel.startsWith('assets/') && /\.(png|jpe?g)$/i.test(rel)) fail('assets.outside', `"${v}": only images in assets/ are installed; move it there`);
+}
+
+// theme.json's file names (a wallpaper, an icon, a font): the same rule as in code
+function checkManifestFiles(meta, files, add) {
+  if (!meta || typeof meta !== 'object') return;
+  const walkJson = (v, at) => {
+    if (typeof v === 'string') checkAssetRef({ value: v }, files, {}, (rule, msg) => add('error', rule, 'theme.json', null, `${at}: ${msg}`));
+    else if (Array.isArray(v)) v.forEach((x, i) => walkJson(x, `${at}[${i}]`));
+    else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) walkJson(x, at ? `${at}.${k}` : k);
+  };
+  walkJson(meta, '');
 }
 
 const aliasMap = new Map();
