@@ -222,6 +222,32 @@ test('check: a missing folder and a bad id', () => {
   const d = path.join(tmp(), 'bad id!');
   fs.mkdirSync(d);
   assert.ok(rules(checkTheme(d)).includes('id'));
+  const s = fresh();
+  edit(s.dir, 'theme.json', (j) => JSON.stringify({ ...JSON.parse(j), id: 'no good!' }));
+  assert.ok(rules(checkTheme(s.dir)).includes('id'));
+});
+
+test('check: the id is theme.json\'s, not the folder\'s (an unpacked in/ folder)', () => {
+  const s = fresh();
+  const inDir = path.join(tmp(), 'in');
+  fs.cpSync(s.dir, inDir, { recursive: true });
+  let r = checkTheme(inDir);
+  assert.equal(r.theme, 'test-glass');
+  assert.equal(r.idFrom, 'theme.json');
+  assert.equal(r.errors, 0, JSON.stringify(r.findings.filter((f) => f.level === 'error')));
+  assert.ok(!r.findings.some((f) => /theme-in\b/.test(f.message)));
+  // no "id" in theme.json: the MANIFEST.json of a package, else the folder's name
+  edit(inDir, 'theme.json', (j) => { const o = JSON.parse(j); delete o.id; return JSON.stringify(o); });
+  write(inDir, 'MANIFEST.json', JSON.stringify({ kind: 'lordos-community-theme', id: 'test-glass' }));
+  assert.equal(checkTheme(inDir).theme, 'test-glass');
+  fs.rmSync(path.join(inDir, 'MANIFEST.json'));
+  r = checkTheme(inDir);
+  assert.equal(r.theme, 'in');
+  assert.ok(r.findings.some((f) => f.rule === 'id' && f.level === 'info'));
+  // the folder that holds an unpacked .zip's one folder
+  const parent = tmp();
+  fs.cpSync(s.dir, path.join(parent, 'test-glass'), { recursive: true });
+  assert.equal(checkTheme(parent).theme, 'test-glass');
 });
 
 test('check: the CLI exits 0 on the scaffold, 1 on errors, 2 on bad usage', () => {
@@ -486,8 +512,9 @@ test('build: copies source and locales into a checkout, never over an official t
   assert.deepEqual(r.locales.sort(), ['en', 'es', 'pt']);
   assert.ok(fs.existsSync(path.join(src, 'assets', 'locales', 'es', 'theme-test-glass.json')));
   installIntoCheckout(s.dir, src);       // again: its own copy is replaced
-  const clash = path.join(tmp(), 'classic');
+  const clash = path.join(tmp(), 'anything');
   fs.cpSync(s.dir, clash, { recursive: true });
+  edit(clash, 'theme.json', (j) => JSON.stringify({ ...JSON.parse(j), id: 'classic' }));
   assert.throws(() => installIntoCheckout(clash, src), /wasn't put there/);
 });
 

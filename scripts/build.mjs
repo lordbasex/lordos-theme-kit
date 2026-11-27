@@ -14,13 +14,13 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { checkTheme, formatReport } from './check.mjs';
-import { lordosSource, lordosVersionOf, compareVersions, LORDOS_VERSION, themeNamespace, walk, positional } from './lib/common.mjs';
+import { lordosSource, lordosVersionOf, compareVersions, LORDOS_VERSION, themeNamespace, themeIdOf, walk, positional } from './lib/common.mjs';
 
 const MARK = '.lordos-theme-kit';     // in <checkout>/themes/<id>: this folder was put there by the kit
 
 export function installIntoCheckout(themeDir, src, { force = false } = {}) {
   const abs = path.resolve(themeDir);
-  const id = path.basename(abs);
+  const { id } = themeIdOf(abs);
   const dest = path.join(src, 'themes', id);
   if (path.resolve(dest) === abs) return { id, dest, inPlace: true, locales: copyLocales(abs, src, id) };
   if (fs.existsSync(dest) && !fs.existsSync(path.join(dest, MARK)) && !force) {

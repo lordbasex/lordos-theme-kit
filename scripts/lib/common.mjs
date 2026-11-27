@@ -19,6 +19,20 @@ export const CORE_LANGUAGES = ['en', 'es', 'pt'];
 export const THEME_ID = /^[A-Za-z0-9_-]{1,26}$/;
 export const themeNamespace = (id) => `theme-${id}`;
 
+// The theme's id: theme.json's "id" (the kit writes it; LordOS itself takes the id from the .zip's one folder, which
+// package.mjs names after it), else the id of the MANIFEST.json a package carries (an unpacked .zip), else the folder's
+// name. → { id, from: 'theme.json' | 'MANIFEST.json' | 'folder' }
+export function themeIdOf(dir) {
+  const abs = path.resolve(dir);
+  for (const [file, from] of [['theme.json', 'theme.json'], ['MANIFEST.json', 'MANIFEST.json']]) {
+    try {
+      const j = readJson(path.join(abs, file));
+      if (j && typeof j === 'object' && typeof j.id === 'string' && j.id) return { id: j.id, from };
+    } catch { /* missing or not JSON: the check says so */ }
+  }
+  return { id: path.basename(abs), from: 'folder' };
+}
+
 // Generated or local files a theme folder may hold that are never checked or packaged.
 export const IGNORED = new Set(['theme.bundle.js', 'theme.bundle.js.map', 'node_modules', '.git', 'dist']);
 

@@ -11,7 +11,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { scan } from './lib/lex.mjs';
-import { walk, readJson, LANGUAGES, CORE_LANGUAGES, THEME_ID, themeNamespace, lordosSource, LORDOS_VERSION, KIT_VERSION, compareVersions } from './lib/common.mjs';
+import { walk, readJson, LANGUAGES, CORE_LANGUAGES, THEME_ID, themeNamespace, themeIdOf, lordosSource, LORDOS_VERSION, KIT_VERSION, compareVersions } from './lib/common.mjs';
 import { loadApi, apiFor, generate as generateApi } from './gen-api.mjs';
 
 // ---- limits (also in references/checks.md) ----
@@ -39,7 +39,7 @@ const SEGMENT = /^[A-Za-z0-9_][A-Za-z0-9._-]*$/;
 // (capabilities, read by js_theme.c). minLordOS and option labels of the theme's own namespace (theme-<id>.…) were the
 // kit's proposals, approved and in LordOS's development tree since 2026-11-26 (an older LordOS ignores minLordOS and
 // drops options with theme-<id> labels).
-const KNOWN_FIELDS = new Set(['name', 'description', 'hidden', 'community', 'author', 'email', 'organization', 'license', 'version',
+const KNOWN_FIELDS = new Set(['id', 'name', 'description', 'hidden', 'community', 'author', 'email', 'organization', 'license', 'version',
   'sketch', 'options', 'desktopArrows', 'displayApps', 'wallpaper', 'minLordOS', 'capabilities']);
 // sdk/thememeta.js themeEmail: one plain address, at most 120 characters (shown as text, never opened by itself)
 const EMAIL = /^[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*\.[A-Za-z]{2,24}$/;
@@ -109,11 +109,25 @@ export function checkTheme(dir, opts = {}) {
   aliasMap.clear();
   const findings = [];
   const add = (level, rule, file, line, message) => findings.push({ level, rule, file: file || null, line: line || null, message });
-  const abs = path.resolve(dir);
-  const id = path.basename(abs);
-  const result = { theme: id, dir: abs, kit: KIT_VERSION, lordos: LORDOS_VERSION, findings, files: [], meta: null };
-  if (!fs.existsSync(abs) || !fs.statSync(abs).isDirectory()) { add('error', 'folder', null, null, `${abs} is not a folder`); result.errors = 1; result.warnings = 0; return result; }
-  if (!THEME_ID.test(id)) add('error', 'id', null, null, `the folder name "${id}" is the theme's id: letters, digits, - and _ only, at most 26 characters`);
+  let abs = path.resolve(dir);
+  if (!fs.existsSync(abs) || !fs.statSync(abs).isDirectory()) {
+    const result = { theme: path.basename(abs), dir: abs, kit: KIT_VERSION, lordos: LORDOS_VERSION, findings, files: [], meta: null };
+    add('error', 'folder', null, null, `${abs} is not a folder`); result.errors = 1; result.warnings = 0; return result;
+  }
+  // an unpacked .zip: the folder that holds the theme's one folder
+  if (!fs.existsSync(path.join(abs, 'theme.json'))) {
+    const subs = fs.readdirSync(abs, { withFileTypes: true }).filter((d) => !d.name.startsWith('.'));
+    if (subs.length === 1 && subs[0].isDirectory() && fs.existsSync(path.join(abs, subs[0].name, 'theme.json'))) {
+      add('info', 'folder', null, null, `${path.basename(abs)}/ holds one folder, ${subs[0].name}/: checking that (an unpacked .zip)`);
+      abs = path.join(abs, subs[0].name);
+    }
+  }
+  const { id, from } = opts.id ? { id: opts.id, from: 'archive' } : themeIdOf(abs);
+  const result = { theme: id, idFrom: from, dir: abs, kit: KIT_VERSION, lordos: LORDOS_VERSION, findings, files: [], meta: null };
+  const where = { 'theme.json': 'theme.json\'s "id"', 'MANIFEST.json': 'MANIFEST.json\'s "id"', folder: 'the folder name', archive: 'the archive\'s folder' }[from];
+  if (!THEME_ID.test(id)) add('error', 'id', from === 'theme.json' ? 'theme.json' : null, null, `the theme's id "${String(id).slice(0, 40)}" (${where}): letters, digits, - and _ only, at most 26 characters`);
+  if (from === 'folder') add('info', 'id', null, null, `no "id" in theme.json: the id is the folder's name, "${id}" (add "id": "${id}" so a renamed or unpacked folder keeps it)`);
+  else if (from === 'theme.json' && path.basename(abs) !== id) add('info', 'id', null, null, `the theme's id is "${id}" (theme.json); the folder is named "${path.basename(abs)}", which only the kit's checks ignore: the package's folder is "${id}"`);
 
   // ---- files ----
   const entries = walk(abs);
@@ -181,7 +195,7 @@ export function checkTheme(dir, opts = {}) {
   const api = apiFor(loadApi(opts.apiFile), meta && typeof meta.minLordOS === 'string' ? meta.minLordOS : LORDOS_VERSION);
   if (src) { try { api.checkout = generateApi(src); } catch (e) { add('warning', 'lordos', null, null, `${src}: ${e.message}`); } }
   result.api = api.release;
-  const ctx = { api, meta, used: new Set(), src };
+  const ctx = { api, meta, used: new Set(), src, id };
   for (const f of result.files.filter((x) => CODE_EXT.has(path.extname(x)))) checkCode(abs, f, result.files, add, keys, seen, ctx);
   checkCapabilities(meta, ctx, add);
   checkManifestFiles(meta, result.files, add);
@@ -539,7 +553,7 @@ function checkCode(abs, rel, files, add, keys, seen, ctx) {
   checkDictionaries(r, m, lineOf, (line, msg) => err('i18n.dictionary', line, msg));
 
   // keys of this theme's own namespace written as plain strings (shortcut labels, tables): checked like t() keys
-  const ownNs = `${themeNamespace(path.basename(abs))}.`;
+  const ownNs = `${themeNamespace(ctx.id)}.`;
   for (const s of r.strings) if (!s.dynamic && s.value.startsWith(ownNs) && /^[\w.-]+$/.test(s.value)) keys.push({ key: s.value, file: rel, line: s.line });
 
   // the t() keys this file uses
