@@ -94,6 +94,8 @@ const LORD_FORBIDDEN = {
   codesig: 'the verified-code check', session: 'the session (use session from @lordos/sdk)', vm: 'virtual machines',
   clipboard: 'the clipboard', keyboard: 'keyboard layouts (use keyboard from @lordos/sdk)', net: 'the network (use the SDK models)',
   portal: 'the desktop portal', remote: 'remote access', rdesk: 'remote desktop', cloud: 'cloud accounts', mail: 'mail',
+  settings: 'the settings file', wayland: "Linux apps' windows", sec: 'security', ssh: 'SSH', users: 'accounts', share: 'screen sharing',
+  media: 'cameras and recordings',
 };
 const VISIBLE_PROPS = /^(label|accessibilityLabel|title|placeholder|hint|alt|tooltip|text|message|caption|description|subtitle|aria-label|confirmLabel|cancelLabel|okLabel|emptyText|header)$/;
 const WORDS = /\p{L}{2,}/u;
@@ -174,7 +176,7 @@ export function checkTheme(dir, opts = {}) {
   const seen = { startShell: false, configureWindows: false, ThemeProvider: false, AppHost: false, WindowShell: false, direction: false };
   // what the imports may name: the release the theme needs (minLordOS), the releases after it, and with a checkout its
   // own facade (its development tree may have changed it)
-  const api = apiFor(loadApi(), meta && typeof meta.minLordOS === 'string' ? meta.minLordOS : LORDOS_VERSION);
+  const api = apiFor(loadApi(opts.apiFile), meta && typeof meta.minLordOS === 'string' ? meta.minLordOS : LORDOS_VERSION);
   if (src) { try { api.checkout = generateApi(src); } catch (e) { add('warning', 'lordos', null, null, `${src}: ${e.message}`); } }
   result.api = api.release;
   const ctx = { api, meta, used: new Set(), src };
@@ -405,6 +407,17 @@ function checkCode(abs, rel, files, add, keys, seen, ctx) {
     if (spec.startsWith('./') || spec.startsWith('../')) {
       const target = path.posix.normalize(path.posix.join(path.posix.dirname(rel), spec));
       if (target.startsWith('../') || target === '..') { err('imports.outside', s.line, `"${spec}" points outside the theme folder`); continue; }
+      // lord-themec's code.path rule: on LordOS 0.8.9.6.2 any string starting with "../" is refused, import
+      // specifiers too, even one that stays inside the theme (its resolver would accept it). LordOS may relax it to
+      // parent imports that stay inside; scripts/gen-api.mjs records what each release's compiler does
+      // (themec.parentImports), so this follows lord-themec, not the other way round.
+      if (spec.startsWith('../') && !ctx.api.entry.themec?.parentImports) {
+        const later = ctx.api.newer.find(([, e]) => e.themec?.parentImports);
+        err('code.path', s.line, later
+          ? `"${spec}": lord-themec accepts a "../" import only from LordOS ${later[0]} on; this theme says it runs on ${ctx.api.release} (raise "minLordOS", or import from this folder or below)`
+          : `"${spec}": lord-themec (LordOS ${ctx.api.release}) refuses every string starting with "../", imports too: import from this folder or below (keep shared files such as tokens.js next to index.jsx and import them from there, or pass what a component needs as props)`);
+        continue;
+      }
       const cands = [target, `${target}.js`, `${target}.jsx`, `${target}/index.js`, `${target}/index.jsx`];
       if (!cands.some((c) => files.includes(c))) err('imports.missing', s.line, `"${spec}" is not a file in the theme`);
       else if (/\.json$/.test(target)) warn('imports.json', s.line, `"${spec}": importing JSON bundles it into the theme; fine for data, never for code`);
@@ -422,21 +435,23 @@ function checkCode(abs, rel, files, add, keys, seen, ctx) {
   for (const mm of m.matchAll(/\brequire\s*\(/g)) err('code.require', lineOf(mm.index), 'require() is not allowed: use import');
 
   // what a theme may not do
+  // the same list as lord-themec's (tools/themec/themec.js checkCode), which refuses the whole theme on any of them
   const forbid = [
-    [/\beval\s*\(/g, 'code.eval', 'eval() is not allowed'],
-    [/\bnew\s+Function\b|(?<![\w$.])Function\s*\(/g, 'code.function', 'Function() builds code from text: not allowed'],
+    [/\beval\b/g, 'code.eval', 'eval is not allowed'],
+    [/\bnew\s+Function\b|(?<![\w$.])Function\b/g, 'code.function', 'Function builds code from text: not allowed'],
     [/\bglobalThis\b/g, 'code.globalThis', 'globalThis is off limits: use what @lordos/sdk exports'],
-    [/(?<![\w$.])window\s*(\.|\[)/g, 'code.global', 'no window: there is no browser, and the shell\'s globals are not a theme\'s'],
-    [/\b__lordos\b|\b__lordEvent\b/g, 'code.internal', 'LordOS internals (__lordos, __lordEvent) are not for themes'],
-    [/\b__proto__\b|\bconstructor\s*\.\s*constructor\b|\bconstructor\s*\[/g, 'code.prototype', 'prototype tricks are not allowed'],
-    [/\bReflect\s*\.\s*(set|defineProperty|setPrototypeOf)\b|\bObject\s*\.\s*(setPrototypeOf|defineProperty)\s*\(\s*(globalThis|lord\b|Object|Array|Function)/g, 'code.patch', 'patching built-ins or LordOS objects is not allowed'],
-    [/\b(fetch|XMLHttpRequest|WebSocket|EventSource|importScripts)\b/g, 'code.network', 'a theme doesn\'t reach the network; the SDK\'s models bring what a desktop shows'],
+    [/(?<![\w$.])(self|global|window|frames|parent|top)\s*(\.|\[)/g, 'code.global', 'no window, self, global, frames, parent or top: there is no browser, and the shell\'s globals are not a theme\'s'],
+    [/(?<![\w$])__[A-Za-z0-9_$]*/g, 'code.internal', 'names starting with "__" are LordOS\'s (its internals and the theme compiler\'s)'],
+    [/\b__proto__\b|\bconstructor\b|\bprototype\s*\[|\bcaller\b|\bcallee\b/g, 'code.prototype', 'prototype tricks are not allowed (lord-themec refuses the word constructor, caller and callee: a class needs no constructor, use a function)'],
+    [/\bReflect\b|\bObject\s*\.\s*(setPrototypeOf|defineProperty|defineProperties|getOwnPropertyDescriptors?|getPrototypeOf)\b|\bsetPrototypeOf\b/g, 'code.patch', 'reflection and patching objects are not allowed'],
+    [/\b(fetch|XMLHttpRequest|WebSocket|EventSource|importScripts|Worker|SharedArrayBuffer|Atomics|WebAssembly)\b/g, 'code.network', 'a theme doesn\'t reach the network or run other code; the SDK\'s models bring what a desktop shows'],
     [/\bset(Timeout|Interval)\s*\(\s*['"`]/g, 'code.timerString', 'a timer with a string runs it as code: pass a function'],
     [/\bwith\s*\(/g, 'code.with', '"with" is not allowed'],
-    [/\batob\s*\(|\bString\s*\.\s*fromCharCode\s*\(/g, 'code.decode', 'decoding hidden text (atob, String.fromCharCode) looks like obfuscation: write it plainly'],
+    [/\batob\s*\(|\bbtoa\s*\(|\bString\s*\.\s*fromCharCode\s*\(|\bString\s*\.\s*fromCodePoint\s*\(/g, 'code.decode', 'decoding hidden text (atob, String.fromCharCode) looks like obfuscation: write it plainly'],
+    [/\bSymbol\s*\.\s*for\b/g, 'code.symbol', 'Symbol.for reaches values shared with LordOS\'s code'],
+    [/\bnew\s+Proxy\b|\bProxy\s*\./g, 'code.proxy', 'Proxy objects are not allowed in a community theme'],
   ];
   for (const [re, rule, msg] of forbid) for (const mm of m.matchAll(re)) err(rule, lineOf(mm.index), msg);
-  for (const mm of m.matchAll(/\bnew\s+Proxy\b/g)) warn('code.proxy', lineOf(mm.index), 'Proxy objects make code hard to review: keep them out of a theme if you can');
 
   // lord.* used directly
   for (const mm of m.matchAll(/(?<![\w$.])lord\s*(?:\.\s*([A-Za-z_$][\w$]*)|\[)/g)) {

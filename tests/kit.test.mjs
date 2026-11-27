@@ -125,7 +125,7 @@ test('check: forbidden code is caught', () => {
     "const k = lord['te' + 'rm'];",
     "setTimeout('alert(1)', 10);",
     "const _0xabc1 = 1;",
-    "lord.wayland.focus(1);",
+    "lord.power.suspend();",
     "const ok = lord.getLayout(1);",
     "const s = atob('aGk=');",
   ].join('\n'));
@@ -133,7 +133,7 @@ test('check: forbidden code is caught', () => {
   const e = rules(r);
   for (const want of ['imports.package', 'imports.outside', 'code.dynamicImport', 'code.eval', 'code.function', 'code.globalThis', 'code.network',
     'code.url', 'lord.forbidden', 'lord.alias', 'lord.dynamic', 'code.timerString', 'code.obfuscated', 'code.decode']) assert.ok(e.includes(want), `${want} missing in ${e}`);
-  assert.ok(rules(r).includes('lord.direct'), 'lord.wayland is an error: a community theme\'s lord has only five functions');
+  assert.ok(rules(r).includes('lord.direct'), 'lord.power is an error: a community theme\'s lord has only five functions');
   assert.ok(!r.findings.some((f) => f.message.includes('lord.getLayout')));
 });
 
@@ -369,6 +369,36 @@ test('check: i18n.unused leaves out theme.json\'s labels, and its count matches 
   assert.ok(!/opt\./.test(u.message), u.message);
   const listed = u.message.split(': ').pop().split(' and ')[0].split(', ');
   assert.equal(listed.length + Number(/and (\d+) more/.exec(u.message)[1]), 12);
+});
+
+test('check: "../" imports follow lord-themec (LordOS 0.8.9.6.2 refuses them, even inside the theme)', () => {
+  const s = fresh();
+  write(s.dir, 'components/Up.jsx', "import { makeTheme } from '../tokens.js';\nimport { Menu } from './../components/Menu.jsx';\nexport const Up = makeTheme && Menu;\n");
+  let r = checkTheme(s.dir);
+  const p = r.findings.filter((f) => f.rule === 'code.path');
+  assert.deepEqual(p.map((f) => f.line), [1], JSON.stringify(p));
+  assert.match(p[0].message, /lord-themec \(LordOS 0\.8\.9\.6\.2\) refuses/);
+  assert.ok(!rules(r).includes('imports.outside'));
+  // a release whose compiler accepts parent imports inside the theme: fine from it on, refused before it
+  const api = loadApi();
+  const base = api.releases['0.8.9.6.2'];
+  const file = path.join(tmp(), 'api.json');
+  fs.writeFileSync(file, JSON.stringify({ format: 1, releases: { '0.8.9.6.2': base, '0.9.0': { ...base, themec: { parentImports: true } } } }));
+  r = checkTheme(s.dir, { apiFile: file });
+  assert.match(r.findings.find((f) => f.rule === 'code.path').message, /only from LordOS 0\.9\.0 on/);
+  edit(s.dir, 'theme.json', (j) => JSON.stringify({ ...JSON.parse(j), minLordOS: '0.9.0' }));
+  r = checkTheme(s.dir, { apiFile: file });
+  assert.ok(!rules(r).includes('code.path'), JSON.stringify(r.findings.filter((f) => f.rule === 'code.path')));
+  write(s.dir, 'components/Out.jsx', "import x from '../../x.js';\nexport default x;\n");
+  assert.ok(rules(checkTheme(s.dir, { apiFile: file })).includes('imports.outside'));
+});
+
+test('check: lord-themec\'s code refusals (constructor, Reflect, Proxy, Symbol.for, __ names, self/top)', () => {
+  const s = fresh();
+  write(s.dir, 'x.js', ['class A { constructor() { this.a = 1; } }', 'const k = Reflect.ownKeys({});', 'const p = new Proxy({}, {});',
+    "const y = Symbol.for('x');", 'const __hidden = 1;', 'const w = self.location;', 'export { A, k, p, y, __hidden, w };'].join('\n'));
+  const e = rules(checkTheme(s.dir));
+  for (const want of ['code.prototype', 'code.patch', 'code.proxy', 'code.symbol', 'code.internal', 'code.global']) assert.ok(e.includes(want), `${want}: ${e}`);
 });
 
 // ---------- zip + package ----------
