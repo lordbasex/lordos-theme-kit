@@ -141,6 +141,7 @@ export function checkTheme(dir, opts = {}) {
       continue;
     }
     if (e.size > max) add('error', 'files.size', e.rel, null, `${e.size} bytes; the limit for this kind of file is ${max}`);
+    if (ext === '.json' && e.rel !== 'theme.json' && e.rel !== 'MANIFEST.json' && !e.rel.startsWith('locales/') && e.size <= max) checkJsonTexts(e, add);
     if (IMAGE_EXT.has(ext)) {
       checkImage(e, add);
       // lord-themec installs only assets/ images (screenshots/ go in the issue)
@@ -190,7 +191,7 @@ export function checkTheme(dir, opts = {}) {
   if (!seen.WindowShell) add('warning', 'shell.WindowShell', null, null, 'build frames on <WindowShell>: it gives the resize edges and the C-side move');
 
   // ---- t() keys ----
-  checkKeys(keys, id, catalogs, src, add);
+  checkKeys(keys, id, catalogs, src, add, meta);
 
   findings.sort((a, b) => order(a.level) - order(b.level) || String(a.file).localeCompare(String(b.file)) || (a.line || 0) - (b.line || 0));
   result.errors = findings.filter((f) => f.level === 'error').length;
@@ -198,6 +199,16 @@ export function checkTheme(dir, opts = {}) {
   return result;
 }
 const order = (l) => ({ error: 0, warning: 1, info: 2 }[l]);
+
+// a .json of the theme's own (data it imports) that holds texts by language: they belong in locales/
+function checkJsonTexts(e, add) {
+  let j;
+  try { j = JSON.parse(fs.readFileSync(e.abs, 'utf8')); } catch (x) { add('error', 'files.json', e.rel, null, `not valid JSON: ${x.message}`); return; }
+  const found = new Set();
+  const rec = (v, d) => { if (!v || typeof v !== 'object' || d > 4) return; for (const [k, x] of Object.entries(v)) { if (LANGUAGES.includes(k) && (typeof x === 'string' || (x && typeof x === 'object'))) found.add(k); rec(x, d + 1); } };
+  rec(j, 0);
+  if (found.size >= 2) add('error', 'i18n.dictionary', e.rel, null, `texts by language (${[...found].slice(0, 6).join(', ')}): a theme's texts live in locales/<language>.json, read with t('…')`);
+}
 
 function checkImage(e, add) {
   const fd = fs.openSync(e.abs, 'r');
@@ -340,7 +351,7 @@ function checkLocales(abs, id, files, add) {
     out.langs.push(m[1]);
     out[m[1]] = c;
   }
-  if (!locs.length) { add('warning', 'i18n.none', null, null, `no locales/: a theme with its own texts keeps them in locales/<language>.json, namespace "${ns}"`); return out; }
+  if (!locs.length) { add('error', 'i18n.none', 'locales/', null, `no locales/: a theme keeps its texts in locales/<language>.json (en, es and pt at least), namespace "${ns}", and reads them with t('${ns}.…')`); return out; }
   if (!out.en) { add('error', 'i18n.en', 'locales/en.json', null, 'English (locales/en.json) is required: it is the fallback for every language'); return out; }
   for (const l of CORE_LANGUAGES) if (!out.langs.includes(l)) add('error', 'i18n.core', `locales/${l}.json`, null, `${l} is required (LordOS lists English, Spanish and Portuguese first; the project's rule is en, es and pt together)`);
   const enKeys = Object.keys(out.en);
@@ -467,19 +478,28 @@ function checkCode(abs, rel, files, add, keys, seen, ctx) {
       if (/(^|\/)\.\.(\/|$)/.test(s.value) || (s.attr === 'src' && s.value.startsWith('/'))) err('code.path', s.line, `"${s.value}": images come from assets/ (or LordOS's "asset:" pictures), never outside the theme`);
     }
     checkAssetRef(s, files, ctx, (rule, msg) => err(rule, s.line, msg));
-    // visible text
-    if (!WORDS.test(s.value) || /^[a-z][\w-]*(\.[\w-]+)+$/.test(s.value) || s.dynamic) continue;
+    // visible text (a template's words outside its ${…} parts)
+    const words = s.dynamic ? s.value.replace(/\$\{…\}/g, ' ') : s.value;
+    if (!WORDS.test(words) || /^[a-z][\w-]*(\.[\w-]+)+$/.test(s.value)) continue;
+    if (s.dynamic && !s.inJsx) continue;
     if (/^(\.\/|asset:)?[\w.-]+(\/[\w.-]+)+$/.test(s.value) || ASSET_EXT.test(s.value)) continue;      // a file name
     if (/^[A-Z0-9]{2,5}$/.test(s.value) || SHORTCUT.test(s.value)) continue;     // CPU, GPU, Alt+F4, ❖⌥Esc: not words to translate
     const before = m.slice(Math.max(0, s.pos - 40), s.pos);
     const inT = [...tset].filter(Boolean).some((a) => new RegExp(`(?<![\\w$.])${a.replace('$', '\\$')}\\s*\\(\\s*$`).test(before));
     if (inT) continue;
-    if (s.kind === 'jsxattr' && VISIBLE_PROPS.test(s.attr)) err('i18n.literal', s.line, `${s.attr}="${s.value.slice(0, 40)}": visible text goes through t('…')`);
+    if (s.kind === 'jsxattr' && VISIBLE_PROPS.test(s.attr)) { err('i18n.literal', s.line, `${s.attr}="${s.value.slice(0, 40)}": visible text goes through t('…')`); continue; }
+    // a string that is the value shown, inside {…} between JSX tags or of a visible prop (title={'Close'},
+    // {open ? 'Close' : 'Open'}, {name || 'Untitled'}, {'Hi ' + name}): not a key compared or passed to a function
+    if ((s.inJsx || (s.attr && VISIBLE_PROPS.test(s.attr))) && shownValue(m, s) && looksVisible(words)) {
+      err('i18n.literal', s.line, `${s.attr ? `${s.attr}={…}` : '{…}'}: '${s.value.slice(0, 40)}' is visible text: use t('…')`);
+      continue;
+    }
     else if (s.kind !== 'jsxattr' && /(?:^|[{,\s])(label|title|placeholder|hint|tooltip|message|caption|description|subtitle)\s*:\s*$/.test(before)) {
       warn('i18n.literal', s.line, `${/(\w+)\s*:\s*$/.exec(before)[1]}: '${s.value.slice(0, 40)}' looks like visible text: use t('…')`);
     }
   }
   for (const x of r.jsxText) if (WORDS.test(x.value)) err('i18n.literal', x.line, `"${x.value.slice(0, 50)}": visible text goes through t('…')`);
+  checkDictionaries(r, m, lineOf, (line, msg) => err('i18n.dictionary', line, msg));
 
   // keys of this theme's own namespace written as plain strings (shortcut labels, tables): checked like t() keys
   const ownNs = `${themeNamespace(path.basename(abs))}.`;
@@ -574,10 +594,48 @@ function checkManifestFiles(meta, files, add) {
   walkJson(meta, '');
 }
 
+// Texts kept in code instead of locales/: an object keyed by languages ({ en: {…}, es: {…} } or { en: 'Close', es:
+// 'Cerrar' }), or a table of texts (const TEXTS = { close: 'Close window', … }). LordOS reads a theme's texts only from
+// locales/<language>.json (lord.locale.catalog, namespace theme-<id>), so these never follow the person's language
+// and no translator sees them.
+const LANG_KEY = new RegExp(`(?:^|[{,\\s])(['"]?)(${LANGUAGES.map((l) => l.replace('-', '\\-')).join('|')})\\1\\s*:\\s*[{'"\`]`, 'g');
+const TABLE_NAME = /\b(?:const|let|var)\s+([\w$]*(?:text|string|label|message|i18n|l10n|translation|copy|locale|caption|word)s?[\w$]*)\s*=\s*(?:Object\.freeze\(\s*)?\{/gi;
+function checkDictionaries(r, m, lineOf, fail) {
+  // language keys: quoted keys are blanked in `masked`, so look at the source's strings too
+  const langs = new Map();
+  for (const mm of m.matchAll(LANG_KEY)) if (!mm[1]) langs.set(mm[2], langs.get(mm[2]) ?? mm.index);
+  for (const st of r.strings) if (LANGUAGES.includes(st.value) && /^\s*:\s*[{'"`]/.test(m.slice(st.end, st.end + 8))) langs.set(st.value, langs.get(st.value) ?? st.pos);
+  if (langs.size >= 2) {
+    const first = Math.min(...langs.values());
+    fail(lineOf(first), `texts by language in code (${[...langs.keys()].slice(0, 6).join(', ')}): keep them in locales/<language>.json under the theme's namespace and read them with t('…')`);
+  }
+  for (const mm of m.matchAll(TABLE_NAME)) {
+    const open = mm.index + mm[0].length - 1;
+    let depth = 0, close = m.length;
+    for (let k = open; k < m.length; k++) { if (m[k] === '{') depth++; else if (m[k] === '}' && --depth === 0) { close = k; break; } }
+    const texts = r.strings.filter((st) => st.pos > open && st.pos < close && !st.dynamic && WORDS.test(st.value) && looksVisibleText(st.value) && /:\s*$/.test(m.slice(Math.max(open, st.pos - 30), st.pos)));
+    if (texts.length >= 2) fail(lineOf(mm.index), `${mm[1]} holds ${texts.length} texts ('${texts[0].value.slice(0, 30)}'…): keep them in locales/<language>.json and read them with t('…')`);
+  }
+}
+
+// Is the string at s the value an expression gives (what JSX shows), rather than a key, an argument or a comparison?
+function shownValue(m, s) {
+  const before = m.slice(Math.max(0, s.pos - 60), s.pos).replace(/\s+$/, '');
+  const after = m.slice(s.end, s.end + 20).replace(/^\s+/, '');
+  if (/[{,]\s*[\w$]+\s*:$/.test(before)) return false;                          // an object's value: { mode: 'dark' }
+  const okBefore = /(\{|\?|:|&&|\|\||\?\?|\+|=>|\breturn)$/.test(before) || (/\($/.test(before) && !/[\w$\])]\s*\($/.test(before));
+  const okAfter = /^(\}|:|\)|\?|&&|\|\||\?\?|\+|,|;|$)/.test(after) && !/^(===?|!==?)/.test(after);
+  return okBefore && okAfter;
+}
+// Words a person reads: a space, a capital letter or a letter beyond ASCII ('Close', 'no items', 'Ãbrir'); a lower-case
+// identifier ('dark', 'files') is more likely a value of the code.
+const looksVisible = (v) => v.trim() !== 'LordOS' && looksVisibleText(v);
+const looksVisibleText = (v) => /\s\p{L}|\p{L}\s/u.test(v.trim()) || /\p{Lu}/u.test(v) || /[^\x00-\x7f]/.test(v.replace(/[…·•—–]/g, ''));
+
 const aliasMap = new Map();
 function tAliases(rel) { if (!aliasMap.has(rel)) aliasMap.set(rel, new Set()); return aliasMap.get(rel); }
 
-function checkKeys(keys, id, catalogs, src, add) {
+function checkKeys(keys, id, catalogs, src, add, meta) {
   const ns = themeNamespace(id);
   const english = new Map();
   const unchecked = new Set();
@@ -604,10 +662,26 @@ function checkKeys(keys, id, catalogs, src, add) {
   // keys in locales/en.json nobody uses
   if (catalogs.en) {
     const used = new Set(keys.filter((k) => k.key.startsWith(`${ns}.`)).map((k) => k.key.slice(ns.length + 1)));
-    // theme.name and theme.description are for Settings (kit proposal theme-namespace-labels), not for code
-    const unused = Object.keys(catalogs.en).filter((k) => !used.has(k) && k !== 'theme.name' && k !== 'theme.description');
-    if (unused.length) add('info', 'i18n.unused', 'locales/en.json', null, `${unused.length} key(s) not used through t('${ns}.…') in code (fine if built dynamically): ${unused.slice(0, 6).join(', ')}`);
+    // theme.name and theme.description are for Settings (kit proposal theme-namespace-labels), not for code, and so are
+    // the labels, hints and choices of theme.json's options
+    for (const k of ['theme.name', 'theme.description', ...manifestKeys(meta, ns)]) used.add(k);
+    const unused = Object.keys(catalogs.en).filter((k) => !used.has(k));
+    const shown = unused.slice(0, 10);
+    if (unused.length) add('info', 'i18n.unused', 'locales/en.json', null, `${unused.length} key(s) not used by the code (t('${ns}.…')) or theme.json (fine if built dynamically): ${shown.join(', ')}${unused.length > shown.length ? ` and ${unused.length - shown.length} more` : ''}`);
   }
+}
+
+// the keys of the theme's own namespace theme.json's options use (without "theme-<id>.")
+function manifestKeys(meta, ns) {
+  const out = [];
+  if (!meta || !Array.isArray(meta.options)) return out;
+  const own = (k) => { if (typeof k === 'string' && k.startsWith(`${ns}.`)) out.push(k.slice(ns.length + 1)); };
+  for (const o of meta.options) {
+    if (!o || typeof o !== 'object') continue;
+    own(o.label); own(o.hint);
+    if (Array.isArray(o.choices)) for (const c of o.choices) if (Array.isArray(c)) own(c[1]);
+  }
+  return out;
 }
 
 // ---------------------------------------------------------------------------------------------------------------

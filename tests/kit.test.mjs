@@ -331,6 +331,46 @@ test('check: email, organization and capabilities are fields LordOS reads (sdk/t
   assert.ok(rules(r, 'warning').includes('manifest.organization'));
 });
 
+test('check: text hard-coded inside JSX expressions', () => {
+  const s = fresh();
+  fixture(s.dir, 'components/E.jsx', 'jsx-expr-text.jsx');
+  const r = checkTheme(s.dir);
+  const lines = r.findings.filter((f) => f.rule === 'i18n.literal' && f.level === 'error').map((f) => f.line);
+  assert.deepEqual([...new Set(lines)].sort((a, b) => a - b), [4, 5, 6, 7, 8, 10], JSON.stringify(r.findings.filter((f) => f.rule === 'i18n.literal')));
+});
+
+test('check: text dictionaries in code and in .json data, and locales/ is required', () => {
+  const s = fresh();
+  fixture(s.dir, 'texts.js', 'text-tables.js');
+  fixture(s.dir, 'data/texts.json', 'texts.json');
+  const r = checkTheme(s.dir);
+  const d = r.findings.filter((f) => f.rule === 'i18n.dictionary');
+  assert.ok(d.some((f) => f.file === 'texts.js' && f.line === 2 && /en, es, pt/.test(f.message)), JSON.stringify(d));
+  assert.ok(d.some((f) => f.file === 'texts.js' && f.line === 3 && /LABELS/.test(f.message)));
+  assert.ok(!d.some((f) => /modes/.test(f.message)));
+  assert.ok(d.some((f) => f.file === 'data/texts.json'));
+  fs.rmSync(path.join(s.dir, 'locales'), { recursive: true });
+  assert.ok(rules(checkTheme(s.dir)).includes('i18n.none'));
+});
+
+test('check: i18n.unused leaves out theme.json\'s labels, and its count matches its list', () => {
+  const s = fresh();
+  const ns = `theme-${path.basename(s.dir)}`;
+  edit(s.dir, 'theme.json', (j) => JSON.stringify({ ...JSON.parse(j), options: [
+    { key: 'glass', label: `${ns}.opt.glass`, hint: `${ns}.opt.hint`, toggle: true },
+    { key: 'bar', label: `${ns}.opt.bar`, choices: [['top', `${ns}.opt.top`], ['side', `${ns}.opt.side`]] },
+  ] }));
+  const extra = { 'opt.glass': 'Glass', 'opt.hint': 'Blur', 'opt.bar': 'Bar', 'opt.top': 'Top', 'opt.side': 'Side' };
+  for (let i = 1; i <= 12; i++) extra[`spare.k${i}`] = `Spare ${i}`;
+  for (const l of ['en', 'es', 'pt']) edit(s.dir, `locales/${l}.json`, (j) => JSON.stringify({ ...JSON.parse(j), ...extra }));
+  const u = checkTheme(s.dir).findings.find((f) => f.rule === 'i18n.unused');
+  assert.ok(u, 'reported');
+  assert.match(u.message, /^12 key\(s\)/);
+  assert.ok(!/opt\./.test(u.message), u.message);
+  const listed = u.message.split(': ').pop().split(' and ')[0].split(', ');
+  assert.equal(listed.length + Number(/and (\d+) more/.exec(u.message)[1]), 12);
+});
+
 // ---------- zip + package ----------
 
 test('zip: round trip, CRC, reproducible', () => {

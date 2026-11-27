@@ -5,7 +5,8 @@
 //   scan(src) → {
 //     masked,     the source with comments, string and template contents, regex bodies and JSX text blanked out
 //                 (same length, newlines kept, quotes kept), for searching code
-//     strings,    [{ value, line, kind: 'string' | 'template' | 'jsxattr', attr? }]
+//     strings,    [{ value, line, kind: 'string' | 'template' | 'jsxattr', attr?, inJsx? }]
+//                 (inJsx: inside a {…} between JSX tags, <Text>{open ? 'Close' : 'Open'}</Text>)
 //     jsxText,    [{ value, line }]   text between JSX tags
 //     tags,       [{ name, line }]    JSX element names (<View …>, <sdk.Text>)
 //     attrs,      [{ name, tag, line }] JSX attribute names, with their element's
@@ -25,6 +26,7 @@ export function scan(src) {
   let line = 1;
   // the last significant token: 'id' (identifier/number/keyword-that-ends-a-value), ')' or ']' end a value
   let prev = { t: 'start' };
+  let jsxExpr = 0;      // inside how many {…} children of JSX elements
 
   const blank = (a, b) => { for (let k = a; k < b; k++) if (out[k] !== '\n') out[k] = ' '; };
   const lineAt = (pos) => { let l = 1; for (let k = 0; k < pos; k++) if (src[k] === '\n') l++; return l; };
@@ -64,7 +66,7 @@ export function scan(src) {
     }
     blank(start + 1, i);
     i++;
-    strings.push({ value: kind === 'jsxattr' ? v : unescape(v), raw: v, line: l, pos: start, kind, attr });
+    strings.push({ value: kind === 'jsxattr' ? v : unescape(v), raw: v, line: l, pos: start, end: i, kind, attr, inJsx: jsxExpr > 0 && kind !== 'jsxattr' });
     prev = { t: 'str' };
   }
 
@@ -73,7 +75,8 @@ export function scan(src) {
     let segStart = i, l = line, v = '';
     const pos = i - 1, l0 = line;
     let whole = '', dynamic = false;
-    const done = () => strings.push({ value: unescape(whole), raw: whole, line: l0, pos, kind: 'template', dynamic });
+    const inJsx = jsxExpr > 0;
+    const done = () => strings.push({ value: unescape(whole), raw: whole, line: l0, pos, end: i + 1, kind: 'template', dynamic, inJsx });
     while (i < n) {
       const c = src[i];
       if (c === '\\') { v += c + (src[i + 1] || ''); i += 2; continue; }
@@ -143,7 +146,7 @@ export function scan(src) {
       if (src[i] === '=') {
         i++; skipSpaceAndComments();
         if (src[i] === '"' || src[i] === "'") readString(src[i], 'jsxattr', name);
-        else if (src[i] === '{') { i++; prev = { t: 'start' }; const before = strings.length; code('}'); for (let k = before; k < strings.length; k++) if (!strings[k].attr) strings[k].attr = name; i++; }
+        else if (src[i] === '{') { i++; prev = { t: 'start' }; const before = strings.length; const outer = jsxExpr; jsxExpr = 0; code('}'); jsxExpr = outer; for (let k = before; k < strings.length; k++) if (!strings[k].attr) strings[k].attr = name; i++; }
         else if (src[i] === '<') jsxElement();
       }
     }
@@ -167,7 +170,7 @@ export function scan(src) {
         }
         jsxElement(); s = i; l = line; continue;
       }
-      if (c === '{') { flush(); i++; prev = { t: 'start' }; code('}'); i++; s = i; l = line; continue; }
+      if (c === '{') { flush(); i++; prev = { t: 'start' }; jsxExpr++; code('}'); jsxExpr--; i++; s = i; l = line; continue; }
       if (c === '\n') line++;
       i++;
     }
