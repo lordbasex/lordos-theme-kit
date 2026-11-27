@@ -2,7 +2,7 @@
 // check.mjs — the static checks LordOS plans to run when a community theme is installed from a file (part 2 of
 // LordOS's community themes plan), run on a theme's source folder before it is shared.
 //
-//   node scripts/check.mjs <theme folder> [--json] [--strict] [--lordos <LordOS checkout>]
+//   node scripts/check.mjs <theme folder | theme .zip> [--json] [--strict] [--lordos <LordOS checkout>]
 //
 // Exit status: 0 no errors (warnings allowed; --strict fails on them too), 1 errors found, 2 bad usage.
 // With a LordOS checkout (--lordos or $LORDOS_SRC) keys of LordOS's own catalogs (shell.*, …) are checked against its
@@ -11,7 +11,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { scan } from './lib/lex.mjs';
-import { walk, readJson, LANGUAGES, CORE_LANGUAGES, THEME_ID, themeNamespace, themeIdOf, lordosSource, LORDOS_VERSION, KIT_VERSION, compareVersions } from './lib/common.mjs';
+import os from 'node:os';
+import { readThemeZip } from './lib/zipcheck.mjs';
+import { walk, readJson, LANGUAGES, CORE_LANGUAGES, THEME_ID, OFFICIAL_IDS, themeNamespace, themeIdOf, lordosSource, LORDOS_VERSION, KIT_VERSION, compareVersions } from './lib/common.mjs';
 import { loadApi, apiFor, generate as generateApi } from './gen-api.mjs';
 
 // ---- limits (also in references/checks.md) ----
@@ -126,6 +128,7 @@ export function checkTheme(dir, opts = {}) {
   const result = { theme: id, idFrom: from, dir: abs, kit: KIT_VERSION, lordos: LORDOS_VERSION, findings, files: [], meta: null };
   const where = { 'theme.json': 'theme.json\'s "id"', 'MANIFEST.json': 'MANIFEST.json\'s "id"', folder: 'the folder name', archive: 'the archive\'s folder' }[from];
   if (!THEME_ID.test(id)) add('error', 'id', from === 'theme.json' ? 'theme.json' : null, null, `the theme's id "${String(id).slice(0, 40)}" (${where}): letters, digits, - and _ only, at most 26 characters`);
+  if (OFFICIAL_IDS.includes(id)) add('error', 'id', null, null, `"${id}" is one of LordOS's own themes: LordOS refuses to install a theme with its id`);
   if (from === 'folder') add('info', 'id', null, null, `no "id" in theme.json: the id is the folder's name, "${id}" (add "id": "${id}" so a renamed or unpacked folder keeps it)`);
   else if (from === 'theme.json' && path.basename(abs) !== id) add('info', 'id', null, null, `the theme's id is "${id}" (theme.json); the folder is named "${path.basename(abs)}", which only the kit's checks ignore: the package's folder is "${id}"`);
 
@@ -216,6 +219,40 @@ export function checkTheme(dir, opts = {}) {
   result.warnings = findings.filter((f) => f.level === 'warning').length;
   return result;
 }
+// A theme's .zip, read the way lord-themec reads it (scripts/lib/zipcheck.mjs mirrors server/src/themec/zipread.c):
+// refused whole for what lord-themec refuses ("the archive holds more than one folder at the top", "..", a link, a
+// duplicate…); else unpacked into a private temporary folder and checked with the archive's folder as the id, which
+// must be theme.json's "id" too.
+export function checkArchive(file, opts = {}) {
+  const abs = path.resolve(file);
+  const z = readThemeZip(fs.readFileSync(abs));
+  if (!z.ok) {
+    return { theme: path.basename(abs), dir: abs, kit: KIT_VERSION, lordos: LORDOS_VERSION, files: [], meta: null, errors: 1, warnings: 0,
+      findings: [{ level: 'error', rule: 'zip', file: null, line: null, message: `lord-themec refuses the whole archive: ${z.why}` }] };
+  }
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'lordos-kit-zip-'));
+  try {
+    const root = path.join(tmp, z.id);
+    for (const f of z.files) {
+      const to = path.resolve(root, f.name);
+      if (!to.startsWith(`${root}${path.sep}`)) throw new Error(`${f.name}: outside the archive's folder`);     // never: zipcheck refuses ".."
+      fs.mkdirSync(path.dirname(to), { recursive: true });
+      fs.writeFileSync(to, f.data, { flag: 'wx' });
+    }
+    const r = checkTheme(root, { ...opts, id: z.id });
+    const add = (level, rule, f, message) => r.findings.unshift({ level, rule, file: f, line: null, message });
+    if (r.meta && r.meta.id !== undefined && r.meta.id !== z.id) add('error', 'zip.id', 'theme.json', `the archive's folder is "${z.id}" but theme.json's "id" is "${String(r.meta.id).slice(0, 40)}": LordOS installs it as "${z.id}"`);
+    if (r.meta && r.meta.community !== true && !r.findings.some((f) => f.rule === 'manifest.community')) add('error', 'manifest.community', 'theme.json', '"community": true is required');
+    r.archive = abs;
+    r.dir = abs;
+    r.errors = r.findings.filter((f) => f.level === 'error').length;
+    r.warnings = r.findings.filter((f) => f.level === 'warning').length;
+    return r;
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+}
+
 const order = (l) => ({ error: 0, warning: 1, info: 2 }[l]);
 
 // a .json of the theme's own (data it imports) that holds texts by language: they belong in locales/
@@ -767,10 +804,10 @@ async function main(argv) {
   const args = argv.slice(2);
   const dir = args.find((a, i) => !a.startsWith('--') && args[i - 1] !== '--lordos');
   if (!dir || args.includes('--help')) {
-    console.error('usage: node scripts/check.mjs <theme folder> [--json] [--strict] [--lordos <LordOS checkout>]');
+    console.error('usage: node scripts/check.mjs <theme folder | theme .zip> [--json] [--strict] [--lordos <LordOS checkout>]');
     return 2;
   }
-  const r = checkTheme(dir, { args });
+  const r = /\.zip$/i.test(dir) && fs.existsSync(dir) && fs.statSync(dir).isFile() ? checkArchive(dir, { args }) : checkTheme(dir, { args });
   if (args.includes('--json')) console.log(JSON.stringify(r, null, 2));
   else console.log(formatReport(r, { color: process.stdout.isTTY }));
   return r.errors || (args.includes('--strict') && r.warnings) ? 1 : 0;

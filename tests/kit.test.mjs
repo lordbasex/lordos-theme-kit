@@ -7,12 +7,13 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { scan } from '../scripts/lib/lex.mjs';
-import { checkTheme } from '../scripts/check.mjs';
+import { checkTheme, checkArchive } from '../scripts/check.mjs';
 import { scaffold } from '../scripts/new.mjs';
 import { packageTheme } from '../scripts/package.mjs';
 import { issueText } from '../scripts/publish.mjs';
 import { writeZip, readZip, crc32 } from '../scripts/lib/zip.mjs';
 import { slug, compareVersions, LANGUAGES } from '../scripts/lib/common.mjs';
+import { readThemeZip } from '../scripts/lib/zipcheck.mjs';
 import { installIntoCheckout } from '../scripts/build.mjs';
 import { cutWayland } from '../scripts/refresh-docs.mjs';
 import { migrateTheme } from '../scripts/migrate.mjs';
@@ -503,6 +504,45 @@ test('package: source only, a manifest with SHA-256, refuses errors', () => {
   assert.equal(again.sha256, p.sha256, 'reproducible');
   write(s.dir, 'x.js', 'eval("1")');
   assert.equal(packageTheme(s.dir).ok, false);
+});
+
+test('zip: refused for what lord-themec refuses; one folder named after the id, "community": true', () => {
+  const s = fresh();
+  const p = packageTheme(s.dir, { out: tmp() });
+  assert.ok(p.ok);
+  const good = fs.readFileSync(p.file);
+  assert.equal(readThemeZip(good).id, 'test-glass');
+  let r = checkArchive(p.file);
+  assert.equal(r.errors, 0, JSON.stringify(r.findings.filter((f) => f.level === 'error')));
+  assert.equal(r.theme, 'test-glass');
+  const entries = readZip(good);
+  const zipOf = (list) => { const f = path.join(tmp(), 'x.zip'); fs.writeFileSync(f, writeZip(list)); return f; };
+  const why = (list) => checkArchive(zipOf(list)).findings[0].message;
+  const one = { name: 'test-glass/theme.json', data: Buffer.from('{}') };
+  assert.match(why([...entries, { name: 'other/x.md', data: Buffer.from('x') }]), /more than one folder at the top/);
+  assert.match(why([...entries, { name: 'loose.md', data: Buffer.from('x') }]), /every file must be inside one folder/);
+  assert.match(why([one, { name: 'test-glass/../x.md', data: Buffer.from('x') }]), /"\.\."/);
+  assert.match(why([one, { name: '/abs.md', data: Buffer.from('x') }]), /absolute path/);
+  assert.match(why([one, { name: 'test-glass\\x.md', data: Buffer.from('x') }]), /odd characters/);
+  assert.match(why([one, one]), /a file twice/);
+  assert.match(why([{ name: 'bad id!/theme.json', data: Buffer.from('{}') }]), /not a theme id/);
+  // a link: the Unix mode in the central directory's external attributes
+  const link = writeZip([one, { name: 'test-glass/l', data: Buffer.from('/etc/passwd') }]);
+  for (let i = link.lastIndexOf(Buffer.from([0x50, 0x4b, 0x01, 0x02])); i >= 0; i = -1) link.writeUInt32LE((0o120777 << 16) >>> 0, i + 38);
+  assert.match(readThemeZip(link).why, /links and special files/);
+  // the folder and theme.json's id disagree; "community" missing
+  const renamed = entries.map((e) => ({ name: e.name.replace(/^test-glass\//, 'other-name/'), data: e.data }));
+  r = checkArchive(zipOf(renamed));
+  assert.ok(r.findings.some((f) => f.rule === 'zip.id' && f.level === 'error'), JSON.stringify(r.findings.slice(0, 3)));
+  const noCommunity = entries.map((e) => (e.name.endsWith('/theme.json') ? { name: e.name, data: Buffer.from(JSON.stringify({ ...JSON.parse(e.data), community: false })) } : e));
+  assert.ok(rules(checkArchive(zipOf(noCommunity))).includes('manifest.community'));
+  // the CLI takes a .zip
+  const cli = spawnSync(process.execPath, [path.join(KIT, 'scripts', 'check.mjs'), zipOf([...entries, { name: 'other/x.md', data: Buffer.from('x') }])], { encoding: 'utf8' });
+  assert.equal(cli.status, 1);
+  assert.match(cli.stdout, /more than one folder at the top/);
+  // one of LordOS's own ids
+  const classic = entries.map((e) => ({ name: e.name.replace(/^test-glass\//, 'classic/'), data: e.name.endsWith('/theme.json') ? Buffer.from(JSON.stringify({ ...JSON.parse(e.data), id: 'classic' })) : e.data }));
+  assert.ok(checkArchive(zipOf(classic)).findings.some((f) => f.rule === 'id' && /LordOS's own themes/.test(f.message)));
 });
 
 // ---------- publish ----------

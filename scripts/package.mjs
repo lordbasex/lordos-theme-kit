@@ -15,6 +15,7 @@ import { pathToFileURL } from 'node:url';
 import { checkTheme, formatReport } from './check.mjs';
 import { KIT_VERSION, LORDOS_VERSION, THEME_ID, flagValue, positional } from './lib/common.mjs';
 import { writeZip } from './lib/zip.mjs';
+import { readThemeZip } from './lib/zipcheck.mjs';
 
 const sha = (b) => createHash('sha256').update(b).digest('hex');
 
@@ -45,6 +46,9 @@ export function packageTheme(dir, { out } = {}) {
     { name: `${id}/MANIFEST.json`, data: Buffer.from(`${JSON.stringify(manifest, null, 2)}\n`) },
     ...entries.map((e) => ({ name: `${id}/${e.path}`, data: e.data })),
   ]);
+  // read back the way lord-themec reads it: one folder at the top, named after the id
+  const back = readThemeZip(zip);
+  if (!back.ok || back.id !== id) throw new Error(`package: the archive made would be refused (${back.why || `folder ${back.id}`})`);
   const dest = path.resolve(out || path.join(r.dir, 'dist'));
   fs.mkdirSync(dest, { recursive: true });
   const file = path.join(dest, `${id}-${r.meta.version}.zip`);

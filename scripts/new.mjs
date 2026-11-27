@@ -10,7 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
-import { KIT_ROOT, KIT_VERSION, LORDOS_VERSION, THEME_ID, slug, themeNamespace, flagValue, positional } from './lib/common.mjs';
+import { KIT_ROOT, KIT_VERSION, LORDOS_VERSION, THEME_ID, OFFICIAL_IDS, slug, themeNamespace, flagValue, positional } from './lib/common.mjs';
 
 const MIT = (year, who) => `MIT License
 
@@ -45,7 +45,7 @@ export function scaffold({ name, dir = '.', id, author, license = 'MIT', descrip
   if ([...name].length > 48) throw new Error('the name is at most 48 characters');
   id = id || slug(name);
   if (!THEME_ID.test(id)) throw new Error(`"${id}" can't be a theme id: letters, digits, - and _, at most 26 characters (pass --id)`);
-  if (['default', 'classic', 'workspaces', 'celeste', 'greeter', 'zperf', 'zscene'].includes(id)) throw new Error(`"${id}" is a LordOS theme's id: choose another (--id)`);
+  if (OFFICIAL_IDS.includes(id)) throw new Error(`"${id}" is a LordOS theme's id: choose another (--id)`);
   author = (author || gitAuthor() || '').trim();
   if (!author) throw new Error('who made it? pass --author "<name>" (it shows in Settings → Appearance)');
   if (!/^[A-Za-z0-9.+-]{1,40}( (OR|AND|WITH) [A-Za-z0-9.+-]{1,40}){0,3}$/.test(license)) throw new Error(`"${license}" is not an SPDX expression (MIT, Apache-2.0, MIT OR Apache-2.0…)`);
