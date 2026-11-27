@@ -7,6 +7,8 @@
 //                 (same length, newlines kept, quotes kept), for searching code
 //     strings,    [{ value, line, kind: 'string' | 'template' | 'jsxattr', attr? }]
 //     jsxText,    [{ value, line }]   text between JSX tags
+//     tags,       [{ name, line }]    JSX element names (<View …>, <sdk.Text>)
+//     attrs,      [{ name, tag, line }] JSX attribute names, with their element's
 //     comments,   [{ value, line }]
 //     errors,     [{ line, message }] an unterminated string, comment or tag
 //   }
@@ -18,7 +20,7 @@ const EXPR_WORDS = new Set(['return', 'typeof', 'instanceof', 'in', 'of', 'new',
 export function scan(src) {
   const n = src.length;
   const out = src.split('');
-  const strings = [], jsxText = [], comments = [], errors = [];
+  const strings = [], jsxText = [], comments = [], errors = [], tags = [], attrs = [];
   let i = 0;
   let line = 1;
   // the last significant token: 'id' (identifier/number/keyword-that-ends-a-value), ')' or ']' end a value
@@ -120,7 +122,10 @@ export function scan(src) {
     skipSpaceAndComments();
     if (src[i] === '>') { i++; jsxChildren(); return; }      // <> fragment
     // tag name
+    const t0 = i;
     while (i < n && /[A-Za-z0-9_$.:-]/.test(src[i])) i++;
+    const tag = src.slice(t0, i);
+    if (tag) tags.push({ name: tag, line });
     // attributes
     for (;;) {
       skipSpaceAndComments();
@@ -133,6 +138,7 @@ export function scan(src) {
       while (i < n && /[A-Za-z0-9_$:-]/.test(src[i])) i++;
       const name = src.slice(s, i);
       if (!name) { i++; continue; }
+      attrs.push({ name, tag, line });
       skipSpaceAndComments();
       if (src[i] === '=') {
         i++; skipSpaceAndComments();
@@ -196,7 +202,7 @@ export function scan(src) {
   }
 
   code(null);
-  return { masked: out.join(''), strings, jsxText, comments, errors, lineAt };
+  return { masked: out.join(''), strings, jsxText, comments, errors, tags, attrs, lineAt };
 }
 
 function unescape(s) {

@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { scan } from '../scripts/lib/lex.mjs';
 import { checkTheme } from '../scripts/check.mjs';
 import { scaffold } from '../scripts/new.mjs';
@@ -15,12 +15,15 @@ import { writeZip, readZip, crc32 } from '../scripts/lib/zip.mjs';
 import { slug, compareVersions, LANGUAGES } from '../scripts/lib/common.mjs';
 import { installIntoCheckout } from '../scripts/build.mjs';
 import { cutWayland } from '../scripts/refresh-docs.mjs';
+import { generate as generateApi, facadeNames, loadApi, apiFor } from '../scripts/gen-api.mjs';
 
 const KIT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'lordos-kit-'));
 const fresh = (name = 'Test Glass', extra = {}) => scaffold({ name, dir: tmp(), author: 'Ana Pérez', ...extra });
 const rules = (r, level = 'error') => r.findings.filter((f) => f.level === level).map((f) => f.rule);
 const write = (dir, rel, text) => { fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true }); fs.writeFileSync(path.join(dir, rel), text); };
+const FIX = path.join(KIT, 'tests', 'fixtures');
+const fixture = (dir, rel, name) => write(dir, rel, fs.readFileSync(path.join(FIX, name), 'utf8'));
 const edit = (dir, rel, fn) => fs.writeFileSync(path.join(dir, rel), fn(fs.readFileSync(path.join(dir, rel), 'utf8')));
 
 // ---------- lexer ----------
@@ -231,6 +234,68 @@ test('check: the CLI exits 0 on the scaffold, 1 on errors, 2 on bad usage', () =
   write(s.dir, 'x.js', 'eval("1")');
   assert.equal(run(s.dir).status, 1);
   assert.equal(run().status, 2);
+});
+
+test('check: named imports against what LordOS gives a community theme (sdk/themeapi.js allowlist)', () => {
+  const s = fresh();
+  fixture(s.dir, 'components/Port.jsx', 'rn-port.jsx');
+  const r = checkTheme(s.dir);
+  const names = r.findings.filter((f) => f.rule === 'imports.name' && f.level === 'error').map((f) => /^(\w+) from/.exec(f.message)[1]);
+  for (const n of ['Pressable', 'MaterialIcon', 'useSystemState', 'useSystemControls', 'useMediaSession', 'useSystemClock', 'registerTranslations', 'useFoo', 'nothing']) {
+    assert.ok(names.includes(n), `${n} not refused: ${names}`);
+  }
+  assert.ok(!names.includes('View') && !names.includes('useState') && !names.includes('useBattery') && !names.includes('apps'));
+  // SDK.useSystemClock through the namespace import, on its own line
+  assert.ok(r.findings.some((f) => f.rule === 'imports.name' && f.line === 12 && /useSystemClock/.test(f.message)));
+  // useBattery without "capabilities": ["battery"] gives null
+  assert.ok(r.findings.some((f) => f.rule === 'manifest.capabilities' && f.level === 'warning' && /useBattery/.test(f.message)));
+});
+
+test('check: React Native components and props', () => {
+  const s = fresh();
+  fixture(s.dir, 'components/Port.jsx', 'rn-port.jsx');
+  const r = checkTheme(s.dir);
+  const props = r.findings.filter((f) => f.rule === 'rn.prop').map((f) => /<[\w.]+ (\w+)=/.exec(f.message)[1]);
+  for (const p of ['onPress', 'inset', 'source', 'resizeMode', 'placeholderTextColor']) assert.ok(props.includes(p), `${p}: ${props}`);
+  assert.ok(r.findings.some((f) => f.rule === 'rn.component' && /<Pressable>/.test(f.message)));
+  assert.ok(r.findings.some((f) => f.rule === 'rn.component' && /StyleSheet\.create/.test(f.message)));
+  assert.ok(rules(r, 'warning').includes('rn.style'));
+  // a theme's own Pressable with its own onPress is not React Native's
+  const t2 = fresh('Own Press');
+  fixture(t2.dir, 'components/Fine.jsx', 'own-pressable.jsx');
+  const r2 = checkTheme(t2.dir);
+  assert.ok(!r2.findings.some((f) => f.rule.startsWith('rn.')), JSON.stringify(r2.findings.filter((f) => f.rule.startsWith('rn.'))));
+});
+
+test('gen-api: the facade\'s names, only those the SDK exports, the capabilities and react', () => {
+  const e = generateApi(path.join(FIX, 'lordos-mini'));
+  assert.equal(e.from.lordos, '9.9.9.1');
+  assert.deepEqual(e.sdk, ['BatteryGlyph', 'Image', 'Layer', 'Text', 'View', 'WindowShell', 'direction', 'dock', 'settings', 'startShell', 't', 'useBattery']);
+  assert.deepEqual(e.react, ['Fragment', 'createElement', 'default', 'useEffect', 'useState']);
+  assert.deepEqual(e.capability, { useBattery: 'battery', BatteryGlyph: 'battery' });
+  assert.equal(e.themec.parentImports, false, 'no themec.js: refused');
+  assert.throws(() => facadeNames('const X = 1;', ''), /COMPONENTS not found/);
+  // the release a theme is checked against: the newest not newer than its minLordOS
+  const api = { releases: { '0.8.9.6.2': { sdk: ['a'] }, '0.9.1': { sdk: ['a', 'b'] } } };
+  assert.equal(apiFor(api, '0.8.9.6.2').release, '0.8.9.6.2');
+  assert.equal(apiFor(api, '0.9.5').release, '0.9.1');
+  assert.equal(apiFor(api, '0.8.1').release, '0.8.9.6.2');
+  assert.deepEqual(apiFor(api, '0.8.9.6.2').newer.map(([r]) => r), ['0.9.1']);
+});
+
+test('gen-api: the shipped list matches the LordOS checkout (when one is given)', { skip: !process.env.LORDOS_SRC && 'set LORDOS_SRC' }, () => {
+  const live = generateApi(process.env.LORDOS_SRC);
+  const shipped = apiFor(loadApi(), live.from.lordos).entry;
+  const gone = shipped.sdk.filter((n) => !live.sdk.includes(n));
+  const added = live.sdk.filter((n) => !shipped.sdk.includes(n));
+  assert.deepEqual({ gone, added }, { gone: [], added: [] }, 'run node scripts/gen-api.mjs --lordos $LORDOS_SRC --release <version>');
+});
+
+test('check: the scaffold builds with LordOS\'s own compiler (when a checkout is given)', { skip: !process.env.LORDOS_SRC && 'set LORDOS_SRC' }, async () => {
+  const s = fresh();
+  const { loadThemec, readTheme } = await import(pathToFileURL(path.join(process.env.LORDOS_SRC, 'server', 'tests', 'community_theme_install.mjs')).href);
+  const r = loadThemec().compile({ id: path.basename(s.dir), files: readTheme(s.dir) });
+  assert.equal(r.report.ok, true, JSON.stringify(r.report.findings.filter((f) => f.level === 'error')));
 });
 
 // ---------- zip + package ----------

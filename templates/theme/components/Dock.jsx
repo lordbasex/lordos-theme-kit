@@ -2,9 +2,13 @@
 // running apps, Files first and the Trash handled by the SDK, the app launcher as an item. The theme only draws it.
 // Its size follows Settings → Desktop & Dock (dockPrefs(settings).dockSize). No magnifier here: a magnifier positioned
 // from the mouse x must be laid out with direction: 'ltr' (themes/default/components/Dock.jsx).
-import { View, Text, Layer, useDockEntries, dockActivate, dockMenu, DOCK_LAUNCHER, dockPrefs, mainDisplay, settings, useStore, screen, direction } from '@lordos/sdk';
+import { View, Text, Layer, useDockEntries, dockActivate, dockMenu, dockPrefs, mainDisplay, settings, useStore, screen, direction } from '@lordos/sdk';
 import { useMemo, useState } from 'react';
 import { Menu } from './Menu.jsx';
+
+// The launcher's place in the Dock's list (sdk/dockmodel.js LAUNCHER). @lordos/sdk doesn't give DOCK_LAUNCHER to a
+// community theme (sdk/themeapi.js's allowlist), so the id is written here.
+const DOCK_LAUNCHER = 'shell:launcher';
 
 export const DOCK_GAP = 8;     // between the Dock and the screen's bottom edge
 

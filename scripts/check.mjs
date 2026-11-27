@@ -12,6 +12,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { scan } from './lib/lex.mjs';
 import { walk, readJson, LANGUAGES, CORE_LANGUAGES, THEME_ID, themeNamespace, lordosSource, LORDOS_VERSION, KIT_VERSION, compareVersions } from './lib/common.mjs';
+import { loadApi, apiFor, generate as generateApi } from './gen-api.mjs';
 
 // ---- limits (also in references/checks.md) ----
 export const LIMITS = {
@@ -57,6 +58,26 @@ const UNSAFE_TEXT = /[\u0000-\u001f\u007f-\u009f‎‏‪-‮⁦-⁩]/;
 // Imports a theme may use. @lordos/apps is the build's virtual module of LordOS's native apps: every theme passes it
 // to configureWindows (proposals/allowed-imports.md asks LordOS to name it in the plan's list too).
 const ALLOWED_IMPORTS = new Set(['react', '@lordos/sdk', '@lordos/apps']);
+// What each of them gives a community theme on a LordOS release (scripts/lib/lordos-api.json, made from LordOS's
+// sdk/themeapi.js by scripts/gen-api.mjs): a name not in it is undefined in the theme's realm, so the theme crashes.
+const API_KEY = { react: 'react', '@lordos/sdk': 'sdk', '@lordos/apps': 'apps' };
+
+// React Native's components and props, which LordOS's View, Text, Image… don't have: a port written for React Native
+// draws nothing or never reacts (LordOS: onClick, src, style.objectFit, tokens for colours, style.inset).
+const RN_COMPONENTS = {
+  Pressable: 'a View with onClick', TouchableOpacity: 'a View with onClick', TouchableHighlight: 'a View with onClick',
+  TouchableWithoutFeedback: 'a View with onClick', FlatList: 'a ScrollView with items.map', SectionList: 'a ScrollView with items.map',
+  SafeAreaView: 'a View (LordOS gives each display its work area: workAreaOf)', StyleSheet: 'plain style objects',
+  ImageBackground: 'an Image under a View with position: absolute', ActivityIndicator: 'a View of your own',
+  MaterialIcon: 'your own glyphs (View/Text) or images in assets/',
+};
+const RN_PROPS = {
+  onPress: 'onClick', onPressIn: 'onPointerDown', onPressOut: 'onPointerUp', onLongPress: 'onContextMenu or a timer of your own',
+  source: 'src="assets/…"', resizeMode: "style={{ objectFit: 'cover' }}", placeholderTextColor: 'the theme tokens (textInput colours)',
+  inset: 'style={{ inset: … }} (a style, not a prop)', hitSlop: 'padding', numberOfLines: 'style={{ numberOfLines: … }}',
+};
+// The elements those props are checked on: LordOS's own (a theme's own component may take any prop it likes).
+const LORDOS_ELEMENTS = new Set(['View', 'Text', 'Image', 'ScrollView', 'TextInput', 'SearchField', 'Button', 'Toggle', 'Slider', 'Segmented']);
 
 // Direct lord.* calls. The SDK wraps what a desktop needs; part 2 gives themes a restricted lord.* and these lists
 // follow what it will and won't have (docs/drafts/COMMUNITY-THEMES.md, part 2, item 3).
@@ -143,7 +164,14 @@ export function checkTheme(dir, opts = {}) {
   if (opts.lordos) src = opts.lordos;
   const keys = [];
   const seen = { startShell: false, configureWindows: false, ThemeProvider: false, AppHost: false, WindowShell: false, direction: false };
-  for (const f of result.files.filter((x) => CODE_EXT.has(path.extname(x)))) checkCode(abs, f, result.files, add, keys, seen);
+  // what the imports may name: the release the theme needs (minLordOS), the releases after it, and with a checkout its
+  // own facade (its development tree may have changed it)
+  const api = apiFor(loadApi(), meta && typeof meta.minLordOS === 'string' ? meta.minLordOS : LORDOS_VERSION);
+  if (src) { try { api.checkout = generateApi(src); } catch (e) { add('warning', 'lordos', null, null, `${src}: ${e.message}`); } }
+  result.api = api.release;
+  const ctx = { api, meta, used: new Set() };
+  for (const f of result.files.filter((x) => CODE_EXT.has(path.extname(x)))) checkCode(abs, f, result.files, add, keys, seen, ctx);
+  checkCapabilities(meta, ctx, add);
   if (result.files.includes('index.jsx')) {
     const idx = fs.readFileSync(path.join(abs, 'index.jsx'), 'utf8');
     if (!/\bstartShell\s*\(/.test(scan(idx).masked)) add('error', 'shell.startShell', 'index.jsx', null, 'index.jsx must end with startShell(<App />)');
@@ -323,7 +351,7 @@ function checkLocales(abs, id, files, add) {
 }
 const LordosLangCount = () => LANGUAGES.length;
 
-function checkCode(abs, rel, files, add, keys, seen) {
+function checkCode(abs, rel, files, add, keys, seen, ctx) {
   const text = fs.readFileSync(path.join(abs, rel), 'utf8');
   const r = scan(text);
   const m = r.masked;
@@ -358,6 +386,7 @@ function checkCode(abs, rel, files, add, keys, seen) {
     } else if (!ALLOWED_IMPORTS.has(spec)) {
       err('imports.package', s.line, `"${spec}": a theme imports only react, @lordos/sdk, @lordos/apps and its own files`);
     }
+    if (API_KEY[spec]) checkNames(spec, m.slice(Math.max(0, Math.max(m.lastIndexOf('import', im.pos), m.lastIndexOf('export', im.pos))), im.pos), s.line, m, lineOf, rel, add, ctx);
     if (spec === '@lordos/sdk') {
       const stmt = m.slice(Math.max(0, m.lastIndexOf('import', im.pos)), im.pos);
       const alias = /\bt\s+as\s+([\w$]+)/.exec(stmt);
@@ -395,6 +424,24 @@ function checkCode(abs, rel, files, add, keys, seen) {
   }
   for (const mm of m.matchAll(/(?<![\w$.]|typeof\s)lord(?!\s*[.[])\b/g)) { err('lord.alias', lineOf(mm.index), 'don\'t pass the lord object around: call what you need through @lordos/sdk'); break; }
   for (const mm of m.matchAll(/\bdismissNotification\s*\(/g)) warn('system.notifications', lineOf(mm.index), 'dismissNotification: only when the person dismisses one (a close button); a theme never hides system notifications by itself');
+
+  // React Native's components and props
+  // (a component of the theme's own with one of those names is fine: declared or imported from its own files)
+  const own = (n) => new RegExp(`\\b(function|class|const|let|var)\\s+${n}\\b`).test(m) || imports.some((im) => {
+    const st = strAt.get(im.pos);
+    return st && st.value.startsWith('.') && new RegExp(`\\b${n}\\b`).test(m.slice(Math.max(0, m.lastIndexOf('import', im.pos)), im.pos));
+  });
+  for (const tg of r.tags) {
+    const base = tg.name.split('.').pop();
+    if (!Object.hasOwn(RN_COMPONENTS, base) || (tg.name === base && own(base))) continue;
+    err('rn.component', tg.line, `<${tg.name}>: React Native's, not LordOS's; use ${RN_COMPONENTS[base]}`);
+  }
+  for (const a of r.attrs) {
+    if (!Object.hasOwn(RN_PROPS, a.name) || !LORDOS_ELEMENTS.has(a.tag.split('.').pop())) continue;
+    err('rn.prop', a.line, `<${a.tag} ${a.name}=…>: a React Native prop LordOS's ${a.tag} doesn't have (it does nothing); use ${RN_PROPS[a.name]}`);
+  }
+  for (const mm of m.matchAll(/\bStyleSheet\s*\.\s*create\s*\(/g)) err('rn.component', lineOf(mm.index), "StyleSheet.create is React Native's: write plain style objects");
+  for (const mm of m.matchAll(/\b(resizeMode|placeholderTextColor)\s*:/g)) warn('rn.style', lineOf(mm.index), `${mm[1]}: React Native's, LordOS ignores it (${RN_PROPS[mm[1]]})`);
 
   // strings: URLs, outside paths
   const tset = tAliases(rel);
@@ -436,6 +483,37 @@ function checkCode(abs, rel, files, add, keys, seen) {
   for (const mm of m.matchAll(/\bborder(Left|Right)(Width|Color)?\s*:/g)) warn('rtl.edges', lineOf(mm.index), `border${mm[1]}${mm[2] || ''} doesn't mirror: use borderStart/borderEnd unless the side is physical`);
 
   for (const k of Object.keys(seen)) if (new RegExp(`\\b${k}\\b`).test(m)) seen[k] = true;
+}
+
+// The names an import statement takes from react, @lordos/sdk or @lordos/apps, against what LordOS gives a community
+// theme (scripts/lib/lordos-api.json). `import * as X` is followed to its X.name uses.
+function checkNames(spec, stmt, line, masked, lineOf, rel, add, ctx) {
+  const key = API_KEY[spec];
+  const { api } = ctx;
+  const names = [];
+  const braces = /\{([^}]*)\}/.exec(stmt);
+  if (braces) for (const part of braces[1].split(',')) { const n = part.trim().split(/\s+as\s+/)[0].trim(); if (/^[\w$]+$/.test(n)) names.push({ n, line }); }
+  const ns = /\*\s*as\s+([\w$]+)/.exec(stmt);
+  if (ns) for (const mm of masked.matchAll(new RegExp(`(?<![\\w$.])${ns[1].replace('$', '\\$')}\\s*\\.\\s*([A-Za-z_$][\\w$]*)`, 'g'))) names.push({ n: mm[1], line: lineOf(mm.index) });
+  for (const { n, line: ln } of names) {
+    if (key === 'sdk') ctx.used.add(n);
+    if (api.entry[key].includes(n)) continue;
+    const later = api.newer.find(([, e]) => e[key].includes(n));
+    const dev = api.checkout && api.checkout[key].includes(n);
+    if (later) { add('error', 'imports.name', rel, ln, `${n} from ${spec}: only from LordOS ${later[0]} on; this theme says it runs on ${api.release} (raise "minLordOS")`); continue; }
+    if (dev) { add('warning', 'imports.name', rel, ln, `${n} from ${spec}: only in your LordOS checkout (a development tree), not in LordOS ${api.release}: a released LordOS gives undefined`); continue; }
+    const rn = Object.hasOwn(RN_COMPONENTS, n) ? ` (React Native's: use ${RN_COMPONENTS[n]})` : '';
+    add('error', 'imports.name', rel, ln, `${n} from ${spec}: LordOS ${api.release} doesn't give a community theme this name${rn}; it is undefined in the theme's realm and the theme crashes (the allowlist: sdk/themeapi.js; the kit's copy: scripts/lib/lordos-api.json)`);
+  }
+}
+
+// A model read without its capability gives a neutral value (no battery, no players): say so.
+function checkCapabilities(meta, ctx, add) {
+  const declared = new Set(meta && Array.isArray(meta.capabilities) ? meta.capabilities : []);
+  const cap = ctx.api.entry.capability || {};
+  const missing = new Map();
+  for (const n of ctx.used) if (cap[n] && !declared.has(cap[n])) missing.set(cap[n], [...(missing.get(cap[n]) || []), n]);
+  for (const [c, ns] of missing) add('warning', 'manifest.capabilities', 'theme.json', null, `the code uses ${ns.join(', ')} but "capabilities" doesn't list "${c}": without it LordOS gives a neutral value (nothing to show)`);
 }
 
 const aliasMap = new Map();
