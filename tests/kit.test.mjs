@@ -314,6 +314,23 @@ test('check: files the code and theme.json name must be there, and be what LordO
   assert.ok(!r.findings.some((f) => f.rule === 'i18n.literal' && /assets\//.test(f.message)), 'a file name is not visible text');
 });
 
+test('check: email, organization and capabilities are fields LordOS reads (sdk/thememeta.js, lord-themec)', () => {
+  const s = fresh();
+  edit(s.dir, 'theme.json', (j) => JSON.stringify({ ...JSON.parse(j), email: 'ana@example.org', organization: 'Ana Studio', capabilities: ['battery'],
+    description: `${'A long sentence. '.repeat(12)}`.trim() }));
+  let r = checkTheme(s.dir);
+  const e = fresh('With Contact', { email: 'ana@example.org', organization: 'Ana Studio' });
+  const em = JSON.parse(fs.readFileSync(path.join(e.dir, 'theme.json'), 'utf8'));
+  assert.deepEqual([em.email, em.organization, Object.keys(em).indexOf('email')], ['ana@example.org', 'Ana Studio', Object.keys(em).indexOf('author') + 1]);
+  assert.equal(checkTheme(e.dir).errors, 0);
+  assert.ok(!r.findings.some((f) => f.rule === 'manifest.unknown'), JSON.stringify(r.findings.filter((f) => f.rule === 'manifest.unknown')));
+  assert.ok(!rules(r).includes('manifest.description'), 'LordOS takes 240 characters');
+  edit(s.dir, 'theme.json', (j) => JSON.stringify({ ...JSON.parse(j), email: 'not an address', organization: 'x'.repeat(61) }));
+  r = checkTheme(s.dir);
+  assert.ok(rules(r, 'warning').includes('manifest.email'));
+  assert.ok(rules(r, 'warning').includes('manifest.organization'));
+});
+
 // ---------- zip + package ----------
 
 test('zip: round trip, CRC, reproducible', () => {

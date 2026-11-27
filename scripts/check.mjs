@@ -35,11 +35,14 @@ const TEXT_EXT = new Set(['.md', '.txt']);
 const TEXT_NAMES = new Set(['LICENSE', 'NOTICE', 'COPYING', 'AUTHORS']);
 const SEGMENT = /^[A-Za-z0-9_][A-Za-z0-9._-]*$/;
 
-// theme.json fields LordOS 0.8.9.6.2 reads (sdk/thememeta.js, docs/THEMES-GUIDE.md). minLordOS and option labels of the
-// theme's own namespace (theme-<id>.…) were the kit's proposals, approved and in LordOS's development tree since
-// 2026-11-26 (an older LordOS ignores minLordOS and drops options with theme-<id> labels).
-const KNOWN_FIELDS = new Set(['name', 'description', 'hidden', 'community', 'author', 'license', 'version', 'sketch', 'options',
-  'desktopArrows', 'displayApps', 'wallpaper', 'minLordOS', 'capabilities']);
+// theme.json fields LordOS 0.8.9.6.2 reads: sdk/thememeta.js cleanThemeMeta (Settings) and lord-themec's manifest check
+// (capabilities, read by js_theme.c). minLordOS and option labels of the theme's own namespace (theme-<id>.…) were the
+// kit's proposals, approved and in LordOS's development tree since 2026-11-26 (an older LordOS ignores minLordOS and
+// drops options with theme-<id> labels).
+const KNOWN_FIELDS = new Set(['name', 'description', 'hidden', 'community', 'author', 'email', 'organization', 'license', 'version',
+  'sketch', 'options', 'desktopArrows', 'displayApps', 'wallpaper', 'minLordOS', 'capabilities']);
+// sdk/thememeta.js themeEmail: one plain address, at most 120 characters (shown as text, never opened by itself)
+const EMAIL = /^[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*\.[A-Za-z]{2,24}$/;
 // What a community theme may read, declared in theme.json "capabilities" (LordOS 0.8.9.6.2's js_theme.c; read access only).
 export const CAPABILITIES = ['wifi', 'bluetooth', 'sound', 'battery', 'brightness', 'media', 'notifications'];
 const SKETCH = ['rail', 'pills', 'frame', 'menubar', 'dock', 'taskbar'];
@@ -221,10 +224,15 @@ function checkManifest(abs, id, add) {
   const ns = themeNamespace(id);
   const labelOk = (s) => typeof s === 'string' && (LABEL.test(s) || (s.startsWith(`${ns}.`) && OWN_KEY.test(s.slice(ns.length + 1))));
   if (!text(m.name, 48)) err('name', '"name": plain text on one line, at most 48 characters');
-  if (!text(m.description, 160)) err('description', '"description": one sentence of plain text, at most 160 characters');
+  if (!text(m.description, THEME_TEXT_MAX.description)) err('description', `"description": one sentence of plain text, at most ${THEME_TEXT_MAX.description} characters`);
   if (m.hidden === true) err('hidden', '"hidden": true keeps the theme out of Settings; a shared theme must be listed');
   if (m.community !== true) err('community', '"community": true is required for a theme LordOS didn\'t make (Settings marks it "Community · unofficial")');
   if (!text(m.author, 80) || /^author pending$/i.test(String(m.author).trim())) err('author', '"author": who made it, plain text, at most 80 characters (not "author pending")');
+  // Settings shows them with the author (sdk/thememeta.js themeEmail, themeOrganization); an invalid one is dropped
+  if (m.email !== undefined && !(typeof m.email === 'string' && m.email.length <= 120 && !UNSAFE_TEXT.test(m.email) && EMAIL.test(m.email.trim()))) {
+    warn('email', '"email": one plain address (name@example.org), at most 120 characters, or Settings drops it');
+  }
+  if (m.organization !== undefined && !text(m.organization, 60)) warn('organization', '"organization": plain text on one line, at most 60 characters, or Settings drops it');
   if (typeof m.license !== 'string' || !LICENSE.test(m.license)) err('license', '"license": an SPDX expression such as "MIT" or "MIT OR Apache-2.0"');
   if (typeof m.version !== 'string' || !VERSION.test(m.version)) err('version', '"version": "1.0.0" style (1 to 4 numbers, optional -beta.1 or +build)');
   if (m.minLordOS !== undefined) {
