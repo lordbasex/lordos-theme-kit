@@ -17,6 +17,7 @@ import { readThemeZip } from '../scripts/lib/zipcheck.mjs';
 import { installIntoCheckout } from '../scripts/build.mjs';
 import { cutWayland } from '../scripts/refresh-docs.mjs';
 import { migrateTheme } from '../scripts/migrate.mjs';
+import { stageTheme } from '../scripts/stage.mjs';
 import { generate as generateApi, facadeNames, loadApi, apiFor } from '../scripts/gen-api.mjs';
 
 const KIT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -603,6 +604,42 @@ test('build, package: a hostile id in theme.json never becomes a path', () => {
   fs.symlinkSync(victim, path.join(src, 'themes', 'test-glass'));
   assert.throws(() => installIntoCheckout(s.dir, src, { force: true }), /is a link/);
   assert.ok(fs.existsSync(path.join(victim, 'precious.txt')));
+});
+
+test('screenshot: staged as the package, installed as a community theme, the LordOS tree never written', () => {
+  const s = fresh();
+  write(s.dir, 'theme.bundle.js', 'old');
+  write(s.dir, 'screenshots/en-dark-1-desktop.png', fs.readFileSync(path.join(KIT, '.claude-plugin', 'icon.png')));
+  const inDir = path.join(tmp(), 'in');
+  fs.cpSync(s.dir, inDir, { recursive: true });       // the folder's name doesn't matter: theme.json's id does
+  const parent = tmp();
+  const st = stageTheme(inDir, parent);
+  assert.ok(st.ok);
+  assert.equal(st.dir, path.join(parent, 'test-glass'));
+  const staged = fs.readdirSync(st.dir, { recursive: true }).map(String);
+  assert.ok(staged.includes('index.jsx') && staged.includes('theme.json'));
+  assert.ok(!staged.some((f) => f.startsWith('screenshots') || f === 'theme.bundle.js'));
+  write(inDir, 'x.js', 'eval("1")');
+  assert.equal(stageTheme(inDir, tmp()).ok, false);
+  // the script: LordOS's installer and lord-server-test --test-hooks; nothing written under the checkout
+  const sh = fs.readFileSync(path.join(KIT, 'scripts', 'screenshot.sh'), 'utf8');
+  const code = sh.split('\n').filter((l) => !/^\s*#/.test(l)).join('\n');
+  assert.match(code, /community_theme_install\.mjs/);
+  assert.match(code, /lord-server-test/);
+  assert.match(code, /--test-hooks/);
+  assert.ok(!/code-manifest|perf\/manifest|build\.mjs|themes\/zscene/.test(code), 'no bundle in the tree, no manifest rewrite');
+  assert.ok(!/(>|rm -rf|mkdir -p|cp [^\n]*)\s*"\$SRC/.test(code.replace(/cp -rs "\$SRC\/assets"|cp --remove-destination "\$f"/g, '')), 'nothing written under $SRC');
+  const run = spawnSync('sh', [path.join(KIT, 'scripts', 'screenshot.sh'), s.dir], { encoding: 'utf8', env: { ...process.env, LORDOS_SRC: '' } });
+  assert.equal(run.status, 2);
+});
+
+test('screenshot: a real run in the community realm (with a built checkout)', { skip: !(process.env.LORDOS_SRC && process.env.KIT_SCREENSHOT) && 'set LORDOS_SRC and KIT_SCREENSHOT=1', timeout: 600000 }, () => {
+  const s = fresh();
+  const run = spawnSync('sh', [path.join(KIT, 'scripts', 'screenshot.sh'), s.dir, '--variants', 'en:dark'], { encoding: 'utf8' });
+  if (run.status === 77) return;
+  assert.equal(run.status, 0, run.stdout + run.stderr);
+  assert.match(run.stdout, /community theme test-glass started in its own realm/);
+  assert.ok(fs.existsSync(path.join(s.dir, 'screenshots', 'en-dark-1-desktop.png')));
 });
 
 // ---------- docs snapshot ----------
