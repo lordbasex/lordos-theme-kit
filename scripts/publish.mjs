@@ -13,7 +13,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { checkTheme, formatReport } from './check.mjs';
+import { checkTheme, formatReport, creditsFile } from './check.mjs';
 import { KIT_VERSION, LORDOS_VERSION, LANGUAGES, flagValue, positional } from './lib/common.mjs';
 
 export const ISSUE_REPO = 'lordbasex/LordOS';
@@ -29,8 +29,8 @@ export function issueText(dir, { images, pkg, source, lordos } = {}) {
   const zipPath = path.join(r.dir, 'dist', zipName);
   const shaFile = `${zipPath}.sha256`;
   const sha = fs.existsSync(shaFile) ? fs.readFileSync(shaFile, 'utf8').split(/\s+/)[0] : null;
-  const provFile = r.files.find((f) => /^(THIRD_PARTY|NOTICE|CREDITS)(\.md|\.txt)?$/.test(f));
-  const provenance = provFile ? fs.readFileSync(path.join(r.dir, provFile), 'utf8').replace(/^# .*\n+/, '').trim() : '_No THIRD_PARTY.md: the author states the theme is original work._';
+  const provFile = creditsFile(r.files);
+  const provenance = provFile ? fs.readFileSync(path.join(r.dir, provFile), 'utf8').replace(/^# .*\n+/, '').trim() : '_No PROVENANCE.md: the author states the theme is original work._';
   const langs = r.files.filter((f) => /^locales\/[^/]+\.json$/.test(f)).map((f) => f.slice(8, -5));
   const report = formatReport({ ...r, findings: r.findings.filter((f) => f.level !== 'info') });
   const L = [];

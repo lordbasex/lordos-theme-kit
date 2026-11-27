@@ -15,6 +15,7 @@ import { writeZip, readZip, crc32 } from '../scripts/lib/zip.mjs';
 import { slug, compareVersions, LANGUAGES } from '../scripts/lib/common.mjs';
 import { installIntoCheckout } from '../scripts/build.mjs';
 import { cutWayland } from '../scripts/refresh-docs.mjs';
+import { migrateTheme } from '../scripts/migrate.mjs';
 import { generate as generateApi, facadeNames, loadApi, apiFor } from '../scripts/gen-api.mjs';
 
 const KIT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -181,7 +182,7 @@ test('check: manifest, licence and provenance', () => {
   const s = fresh();
   edit(s.dir, 'theme.json', (j) => JSON.stringify({ ...JSON.parse(j), community: false, author: 'author pending', license: 'MIT OR', version: 'v1', hidden: true, extra: 1,
     description: 'Inspired by Somebody (someone/shell).' }));
-  fs.rmSync(path.join(s.dir, 'THIRD_PARTY.md'));
+  fs.rmSync(path.join(s.dir, 'PROVENANCE.md'));
   fs.rmSync(path.join(s.dir, 'LICENSE'));
   const r = checkTheme(s.dir);
   const e = rules(r);
@@ -441,6 +442,28 @@ test('template: shortcuts in the documented keys form, and nothing needs them on
   assert.ok(r2.findings.some((f) => f.rule === 'shortcuts.combo' && f.level === 'error' && f.line === 5));
   const k = r2.findings.filter((f) => f.rule === 'shortcuts.key');
   assert.deepEqual(k.map((f) => f.message.split("'")[1]), ['Shift+P']);
+});
+
+test('provenance: PROVENANCE.md (LordOS-themes\' name); an older THIRD_PARTY.md is read and migrated', () => {
+  const s = fresh();
+  assert.ok(fs.existsSync(path.join(s.dir, 'PROVENANCE.md')) && !fs.existsSync(path.join(s.dir, 'THIRD_PARTY.md')));
+  assert.ok(!checkTheme(s.dir).findings.some((f) => f.rule.startsWith('provenance.')));
+  fs.renameSync(path.join(s.dir, 'PROVENANCE.md'), path.join(s.dir, 'THIRD_PARTY.md'));
+  edit(s.dir, 'README.md', (t) => t.replace('PROVENANCE.md', 'THIRD_PARTY.md'));
+  edit(s.dir, 'theme.json', (j) => { const o = JSON.parse(j); delete o.id; return JSON.stringify(o); });
+  let r = checkTheme(s.dir);
+  assert.ok(rules(r, 'warning').includes('provenance.rename'));
+  assert.ok(!rules(r, 'warning').includes('provenance.file'), 'THIRD_PARTY.md still counts');
+  assert.match(issueText(s.dir, {}).body, /Nothing: original work/);
+  assert.equal(migrateTheme(s.dir, { dryRun: true }).length, 2);
+  assert.ok(fs.existsSync(path.join(s.dir, 'THIRD_PARTY.md')), 'dry run changes nothing');
+  assert.equal(migrateTheme(s.dir).length, 2);
+  assert.ok(fs.existsSync(path.join(s.dir, 'PROVENANCE.md')));
+  assert.match(fs.readFileSync(path.join(s.dir, 'README.md'), 'utf8'), /PROVENANCE\.md/);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(s.dir, 'theme.json'), 'utf8')).id, 'test-glass');
+  r = checkTheme(s.dir);
+  assert.ok(!r.findings.some((f) => f.rule.startsWith('provenance.')));
+  assert.deepEqual(migrateTheme(s.dir), []);
 });
 
 // ---------- zip + package ----------

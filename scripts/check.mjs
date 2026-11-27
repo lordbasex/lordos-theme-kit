@@ -339,17 +339,32 @@ function checkLicence(abs, files, meta, add) {
   if (lic && !/copyright|©|\(c\)/i.test(text)) add('warning', 'license.copyright', lic, null, 'LICENSE has no copyright line');
   // A port or a theme inspired by another project credits it (the provenance rule).
   const said = `${meta?.description || ''} ${meta?.name || ''}`;
-  const credits = files.find((f) => /^(THIRD_PARTY|NOTICE|CREDITS)(\.md|\.txt)?$/.test(f));
+  const credits = creditsFile(files);
   if (/inspired by|port of|based on/i.test(said) && !credits) {
-    add('error', 'provenance.credits', 'theme.json', null, 'the description names another project: credit it in THIRD_PARTY.md (what was studied, what was written new, any reused code with its licence)');
+    add('error', 'provenance.credits', 'theme.json', null, 'the description names another project: credit it in PROVENANCE.md (what was studied, what was written new, any reused code with its licence)');
+  }
+  // LordOS-themes' CONTRIBUTING asks for PROVENANCE.md (every official theme has one); lordos-theme-kit 0.1
+  // wrote THIRD_PARTY.md: still read, with a hint to rename it (scripts/migrate.mjs does)
+  if (files.includes('THIRD_PARTY.md') && !files.includes('PROVENANCE.md')) {
+    add('warning', 'provenance.rename', 'THIRD_PARTY.md', null, 'LordOS-themes asks for PROVENANCE.md: rename THIRD_PARTY.md (node scripts/migrate.mjs <theme>, or git mv THIRD_PARTY.md PROVENANCE.md)');
   }
   if (credits) {
     const c = fs.readFileSync(path.join(abs, credits), 'utf8');
     const gplReuse = c.split('\n').some((ln) => /\bGPL\b|GPL-\d/i.test(ln) && /\b(copied|reused|vendored|taken from)\b/i.test(ln) && !/\b(never|not|no)\b/i.test(ln));
     if (gplReuse) {
-      add('warning', 'provenance.gpl', credits, null, 'THIRD_PARTY.md mentions GPL code being reused: LordOS never takes GPL code into a theme it distributes');
+      add('warning', 'provenance.gpl', credits, null, `${credits} mentions GPL code being reused: LordOS never takes GPL code into a theme it distributes`);
     }
-  } else add('warning', 'provenance.file', null, null, 'add THIRD_PARTY.md, even if it only says the theme is original work (the issue\'s provenance section is made from it)');
+  } else add('warning', 'provenance.file', null, null, 'add PROVENANCE.md, even if it only says the theme is original work (the issue\'s provenance section is made from it)');
+}
+
+// The file that credits what a theme comes from: PROVENANCE.md (LordOS-themes' name), else the kit's older
+// THIRD_PARTY.md, NOTICE or CREDITS.
+export function creditsFile(files) {
+  for (const re of [/^PROVENANCE(\.md|\.txt)?$/, /^THIRD_PARTY(\.md|\.txt)?$/, /^(NOTICE|CREDITS)(\.md|\.txt)?$/]) {
+    const f = files.find((x) => re.test(x));
+    if (f) return f;
+  }
+  return null;
 }
 
 function checkLocales(abs, id, files, add) {
@@ -523,7 +538,7 @@ function checkCode(abs, rel, files, add, keys, seen, ctx) {
   const tset = tAliases(rel);
   for (const s of r.strings) {
     if (s.isImport) continue;
-    if (/^[a-z][a-z0-9+.-]{1,15}:\/\//i.test(s.value.trim())) err('code.url', s.line, `"${s.value.slice(0, 60)}": no remote URLs in a theme (links to your project go in README.md or THIRD_PARTY.md)`);
+    if (/^[a-z][a-z0-9+.-]{1,15}:\/\//i.test(s.value.trim())) err('code.url', s.line, `"${s.value.slice(0, 60)}": no remote URLs in a theme (links to your project go in README.md or PROVENANCE.md)`);
     else if (/^data:/i.test(s.value)) warn('code.dataUri', s.line, 'a data: URI: put the image in assets/');
     if (s.attr === 'src' || /^(\.\.\/|\/)/.test(s.value)) {
       if (/(^|\/)\.\.(\/|$)/.test(s.value) || (s.attr === 'src' && s.value.startsWith('/'))) err('code.path', s.line, `"${s.value}": images come from assets/ (or LordOS's "asset:" pictures), never outside the theme`);

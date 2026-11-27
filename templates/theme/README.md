@@ -25,4 +25,4 @@ vi, zh-Hans, zh-Hant.
 
 ## Licence
 
-__LICENSE__ — see `LICENSE`. Credits and provenance: `THIRD_PARTY.md`.
+__LICENSE__ — see `LICENSE`. Credits and provenance: `PROVENANCE.md`.
