@@ -79,6 +79,8 @@ const RN_PROPS = {
   source: 'src="assets/…"', resizeMode: "style={{ objectFit: 'cover' }}", placeholderTextColor: 'the theme tokens (textInput colours)',
   inset: 'style={{ inset: … }} (a style, not a prop)', hitSlop: 'padding', numberOfLines: 'style={{ numberOfLines: … }}',
 };
+// A key a community theme's shortcut table may take (sdk/themeapi.js comboOk): one with ❖, ⌃ or ⌥, or Esc and F1–F24.
+const COMMUNITY_COMBO = /(^|\+)(Meta|Ctrl|Alt)\+|^(Escape|Esc|F([1-9]|1[0-9]|2[0-4]))$/;
 // The elements those props are checked on: LordOS's own (a theme's own component may take any prop it likes).
 const LORDOS_ELEMENTS = new Set(['View', 'Text', 'Image', 'ScrollView', 'TextInput', 'SearchField', 'Button', 'Toggle', 'Slider', 'Segmented']);
 
@@ -464,6 +466,26 @@ function checkCode(abs, rel, files, add, keys, seen, ctx) {
   }
   for (const mm of m.matchAll(/(?<![\w$.]|typeof\s)lord(?!\s*[.[])\b/g)) { err('lord.alias', lineOf(mm.index), 'don\'t pass the lord object around: call what you need through @lordos/sdk'); break; }
   for (const mm of m.matchAll(/\bdismissNotification\s*\(/g)) warn('system.notifications', lineOf(mm.index), 'dismissNotification: only when the person dismisses one (a close button); a theme never hides system notifications by itself');
+
+  // useShortcuts tables (docs/SHORTCUTS.md: { id, keys: [...], run, label, group })
+  if (/\buseShortcuts\s*\(/.test(m) || /\bkeys\s*:\s*\[/.test(m)) {
+    for (const mm of m.matchAll(/(?<![\w$.])combo\s*:/g)) {
+      err('shortcuts.combo', lineOf(mm.index), 'a shortcut entry takes keys: [\'Alt+F4\', …] (docs/SHORTCUTS.md); on LordOS 0.8.9.6.2 an entry with combo reaches the dispatcher without keys and stops every shortcut, LordOS\'s own too');
+    }
+    for (const mm of m.matchAll(/\bkeys\s*:\s*\[/g)) {
+      const open = mm.index + mm[0].length - 1;
+      let depth = 0, close = m.length;
+      for (let k = open; k < m.length; k++) { if (m[k] === '[') depth++; else if (m[k] === ']' && --depth === 0) { close = k; break; } }
+      for (const st of r.strings) {
+        if (st.pos < open || st.pos > close || st.dynamic || COMMUNITY_COMBO.test(st.value)) continue;
+        warn('shortcuts.key', st.line, `'${st.value}': a community theme's shortcuts need ❖ (Meta), ⌃ (Ctrl) or ⌥ (Alt), or are Esc or F1–F24: LordOS drops this one`);
+      }
+    }
+    if (/\buseShortcuts\s*\(/.test(m) && ctx.api.entry.facade?.shortcuts === 'combo' && !ctx.shortcutsNoted) {
+      ctx.shortcutsNoted = true;
+      add('info', 'shortcuts.release', rel, lineOf(m.search(/\buseShortcuts\s*\(/)), `on LordOS ${ctx.api.release} a community theme's useShortcuts table doesn't run yet (the facade drops keys entries: a LordOS bug, being fixed); keep every action reachable without a shortcut (onSuperTap works)`);
+    }
+  }
 
   // React Native's components and props
   // (a component of the theme's own with one of those names is fine: declared or imported from its own files)

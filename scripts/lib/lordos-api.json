@@ -257,6 +257,9 @@
         "NowPlayingTile": "media",
         "useLinuxPlayers": "media"
       },
+      "facade": {
+        "shortcuts": "combo"
+      },
       "themec": {
         "parentImports": false
       }

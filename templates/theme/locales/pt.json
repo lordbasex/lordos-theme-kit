@@ -13,7 +13,6 @@
   "window.minimize": "Minimizar",
   "window.maximize": "Maximizar",
   "window.restore": "Restaurar",
-  "shortcuts.launcher": "Abrir o menu de apps",
   "shortcuts.switchApps": "Alternar apps",
   "shortcuts.closeWindow": "Fechar a janela"
 }

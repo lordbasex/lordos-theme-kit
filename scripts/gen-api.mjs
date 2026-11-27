@@ -90,7 +90,11 @@ export function facadeNames(themeapi, index) {
       if (!/\s/.test(c)) tok = '';
     }
   }
-  return { sdk: [...sdk].sort(), react: [...react].sort(), capability };
+  // useShortcuts' table: does the facade take the documented { keys: [...] } entries (docs/SHORTCUTS.md)? 0.8.9.6.2's
+  // takes { combo } only and hands those to the dispatcher without keys
+  const sc = /function themeUseShortcuts\([^)]*\)\s*\{([\s\S]*?)\n\}/.exec(themeapi);
+  const shortcuts = !sc ? 'none' : /\be\.keys\b/.test(sc[1]) ? 'keys' : /\be\.combo\b/.test(sc[1]) ? 'combo' : 'unknown';
+  return { sdk: [...sdk].sort(), react: [...react].sort(), capability, shortcuts };
 }
 
 // Does lord-themec build a theme whose components/x.jsx imports '../y.js'?
@@ -127,6 +131,7 @@ export function generate(src) {
     react: f.react,
     apps: ['apps', 'default'],
     capability: f.capability,
+    facade: { shortcuts: f.shortcuts },
     themec: { parentImports: themec ? themecParentImports(themec) : false },
   };
 }

@@ -401,6 +401,22 @@ test('check: lord-themec\'s code refusals (constructor, Reflect, Proxy, Symbol.f
   for (const want of ['code.prototype', 'code.patch', 'code.proxy', 'code.symbol', 'code.internal', 'code.global']) assert.ok(e.includes(want), `${want}: ${e}`);
 });
 
+test('template: shortcuts in the documented keys form, and nothing needs them on 0.8.9.6.2', () => {
+  const s = fresh();
+  const idx = fs.readFileSync(path.join(s.dir, 'index.jsx'), 'utf8');
+  assert.ok(!/\bcombo\s*:/.test(scan(idx).masked), 'no combo entries: they stop every shortcut on 0.8.9.6.2');
+  assert.match(idx, /keys: \['Alt\+F4'\]/);
+  assert.match(idx, /onSuperTap/);
+  const r = checkTheme(s.dir);
+  assert.ok(r.findings.some((f) => f.rule === 'shortcuts.release' && f.level === 'info'));
+  assert.ok(!r.findings.some((f) => f.rule.startsWith('shortcuts.') && f.level !== 'info'));
+  fixture(s.dir, 'components/Keys.jsx', 'shortcuts-combo.jsx');
+  const r2 = checkTheme(s.dir);
+  assert.ok(r2.findings.some((f) => f.rule === 'shortcuts.combo' && f.level === 'error' && f.line === 5));
+  const k = r2.findings.filter((f) => f.rule === 'shortcuts.key');
+  assert.deepEqual(k.map((f) => f.message.split("'")[1]), ['Shift+P']);
+});
+
 // ---------- zip + package ----------
 
 test('zip: round trip, CRC, reproducible', () => {
