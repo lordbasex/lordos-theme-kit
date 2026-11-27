@@ -6,18 +6,20 @@ Sources: LordOS `docs/THEMES-GUIDE.md` §2, `sdk/thememeta.js`, `sdk/theme.js`, 
 
 ```
 <id>/
-  theme.json        name, description, community, author, license, version, minLordOS, capabilities, sketch, options…
+  theme.json        id, name, description, community, author, email, organization, license, version, minLordOS, capabilities…
   index.jsx         the entry point: configureWindows(…) at module level, ends with startShell(<App />)
   tokens.js         makeTheme({ mode, accent, effects }) → the tokens (by convention)
   components/       frame, bars, Dock, menus, panels (by convention)
   assets/           PNG/JPEG the theme loads: <Image src="assets/x.png">
   locales/<lang>.json   this theme's texts, namespace "theme-<id>" (the kit's convention, below)
-  LICENSE, THIRD_PARTY.md, README.md
+  LICENSE, PROVENANCE.md, README.md
   screenshots/      PNGs for the issue (made by /lordos-theme screenshot; not in the package)
 ```
 
-- **The id is the folder name**: letters, digits, `-`, `_` (LordOS allows 64; the kit keeps 26 so `theme-<id>` fits
-  the 32-character catalog name). Don't reuse an official id (`default`, `classic`, `workspaces`, `celeste`, `greeter`).
+- **The id is theme.json's `"id"`**: letters, digits, `-`, `_`, at most 26 (so `theme-<id>` fits the 32-character
+  catalog name). LordOS takes it from the `.zip`'s one folder, which `/lordos-theme package` names after `"id"`; the
+  kit reads `"id"` so a renamed or unpacked folder keeps it (without it, the folder's name). Never an official id
+  (`default`, `classic`, `workspaces`, `celeste`, `luna`, `greeter`): LordOS refuses it.
 - LordOS builds `theme.bundle.js` from `index.jsx` with esbuild (`tools/build-theme.mjs`), bundling React, the
   runtime, the SDK and **every native app** (`@lordos/apps`) into it: a bundle is several MB (the kit's skeleton builds to about 4.3 MB on 0.8.9.6.2). The tool only builds
   folders under `themes/` of its own tree, which is why `/lordos-theme build` copies the theme there.
@@ -30,17 +32,20 @@ what is invalid.
 
 | Field | Value | Notes |
 |---|---|---|
+| `id` | the theme's id | The kit's: LordOS reads the id from the archive's folder and ignores the field; `check` wants both the same |
 | `name` | plain text | Shown in Settings → Appearance (LordOS's own themes translate theirs through `shell.theme.<id>.name`) |
 | `description` | one sentence | Same |
 | `hidden` | `true` | Keeps it out of Settings (the login screen uses it). Never in a shared theme |
 | `community` | `true` | **Since 0.8.9.5.** The "Community · unofficial" badge and the Community filter |
 | `author` | ≤ 80 characters, one line, no control or bidi-override characters | Missing, invalid or `"author pending"` reads "Unknown author" |
+| `email` | one address, ≤ 120 characters | Shown with the author in Settings (0.8.9.6.2); an invalid one is dropped |
+| `organization` | plain text, ≤ 60 characters | Same |
 | `license` | SPDX: `"MIT"`, `"MIT OR Apache-2.0"` (≤ 4 terms joined by OR/AND/WITH) | Missing reads "Not stated" |
 | `version` | `1`, `1.2`, `1.2.3`, `1.2.3.4`, optional `-beta.1`/`+build` | "Version 1.2.3" |
 | `minLordOS` | `"0.8.9.6.2"` (two to six numbers, no suffix) | The oldest LordOS release it runs on. Read by LordOS's development tree since 2026-11-26 (to ship in 0.8.9.6.2): on an older release Settings marks it "Needs LordOS ‹version›" with no Apply and switching to it is refused. An older LordOS ignores it |
 | `capabilities` | `["battery", "sound"]` | What the theme may **read** on a normal LordOS (0.8.9.6.2, community themes installed from a file): `wifi`, `bluetooth`, `sound`, `battery`, `brightness`, `media` (what's playing), `notifications` (the history, read-only). Settings shows the list in the confirmation before the theme first runs; without one, the SDK's hook gives a neutral value (no battery, no players). No capability lets a theme change Wi-Fi, Bluetooth, the volume, the brightness or what plays: its controls open Settings instead |
 | `sketch` | `{ rail, pills, frame, menubar, dock, taskbar }` booleans | The drawn picture on the theme's card |
-| `options` | `[{ key, label, hint, choices: [[value, label]…], default }]` or `toggle: true` instead of `choices` (≤ 8, ≤ 6 choices) | `label`/`hint` must be **`shell.*` keys**: a community theme can only reuse existing ones today. Read with `themeOptionValue(settings, id, opt)` |
+| `options` | `[{ key, label, hint, choices: [[value, label]…], default }]` or `toggle: true` instead of `choices` (≤ 8, ≤ 6 choices) | `label`/`hint`/choices are keys of the theme's own `theme-<id>` namespace (0.8.9.6.2) or `shell.*` keys. Read with `themeOptionValue(settings, id, opt)` |
 | `desktopArrows` | `true` | Settings → Keyboard's ⌃-arrow switch for desktops (use `flowDesktopKeys`, `flowGrabs()`) |
 | `displayApps` | `true` | The theme offers the apps used on each display (`sdk/displayapps.js`) |
 | `wallpaper` | `{ "default": "<id>", "slideshow": true }` | The picture of a person who never chose one: any built-in id, or a catalog picture `cat:<id>` (0.8.9.6.2). Say the same in `tokens.defaultWallpaper` |

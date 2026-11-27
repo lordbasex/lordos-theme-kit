@@ -30,9 +30,9 @@ the full one always works. You can also just ask ("check my theme", "take screen
 | | |
 |---|---|
 | `/lordos-theme new <Name>` | A theme that already passes the checks: `theme.json` with community, author, licence, version and `minLordOS`; tokens; a top bar with the app's menus, status and clock; a Dock; window frames for LordOS and Linux apps; menus; every text through `t()` in English, Spanish and Portuguese |
-| `/lordos-theme check` | The static checks LordOS plans to run when it installs a community theme: manifest, allowed files and sizes, no links or `..`, only `react`/`@lordos/sdk` imports, no `eval`/`Function`/dynamic `import()`/network/remote URLs/`globalThis`/obfuscation, visible text through `t()`, translations, right-to-left hints |
+| `/lordos-theme check` | The static checks lord-themec runs when LordOS installs a community theme, on a folder or on its `.zip` (one folder at the top named after the id, read the way lord-themec reads it): manifest, allowed files and sizes, no links or `..`, only `react`/`@lordos/sdk`/`@lordos/apps` imports and **only the names LordOS gives a community theme** (the allowlist of LordOS's `sdk/themeapi.js`, per release), no React Native components or props, every file the code or `theme.json` names present, no `eval`/`Function`/dynamic `import()`/network/remote URLs/`globalThis`/obfuscation, visible text through `t()` (JSX expressions and text tables too) with `locales/`, translations, right-to-left hints |
 | `/lordos-theme build` | Builds it with LordOS's own `tools/build-theme.mjs` in a LordOS checkout (`LORDOS_SRC`) |
-| `/lordos-theme screenshot` | Headless screenshots from a real `lord-server`: light, dark and Arabic (right to left) |
+| `/lordos-theme screenshot` | Headless screenshots with the theme installed and run **as a community theme** (LordOS's own compiler and restricted realm, `lord-server-test --test-hooks`): light, dark and Arabic (right to left); it says when the theme fails to start or a call is refused, and never writes into the LordOS checkout |
 | `/lordos-theme package` | The source-only `.zip` with a manifest of every file and its SHA-256 (reproducible) |
 | `/lordos-theme publish` | Writes the issue "New desktop style: ‹name›" for lordbasex/LordOS — description, screenshots, install steps, provenance, check report — **shows it to you and asks before sending** |
 | skill `lordos-theme-authoring` | What a theme is and must never do, its anatomy, the token contract with the apps, frames, menus, layers, Dock, panels, light/dark/accent/transparency/reduce motion, right to left, several displays, performance, the 35 languages, the checklist |
@@ -48,8 +48,9 @@ layout of caelestia-dots/shell to LordOS"*.
 - **To write and check a theme**: only this plugin.
 - **To build it**: a LordOS checkout with `npm install` (any OS with Node.js 18+):
   `git clone --depth 1 https://github.com/lordbasex/LordOS.git && cd LordOS && npm install && export LORDOS_SRC=$PWD`.
-- **For screenshots**: Debian 13 with the build packages listed in LordOS's `docs/VM-SETUP.md`, then `make -C server -j4`
-  in the checkout.
+- **For screenshots**: Debian 13 with the build packages listed in LordOS's `docs/VM-SETUP.md`, then `npm run build` and
+  `make -C server -j4 build/lord-server-test` in the checkout (0.8.9.6.2 or later: it needs LordOS's community-theme
+  installer, `server/tests/community_theme_install.mjs`).
 - **To publish**: a GitHub account and `gh`. GitHub's CLI can't attach images to an issue, so the screenshots and the
   `.zip` go to your own repository (the plugin offers to create it) and the issue links them.
 
@@ -73,8 +74,18 @@ layout of caelestia-dots/shell to LordOS"*.
 ## Provenance rule
 
 Take ideas, never code — unless its licence allows it, every condition is met, and it's credited in the theme's
-`THIRD_PARTY.md`/`NOTICE`. GPL code is never copied into a theme LordOS distributes. A port says "inspired by ‹project›"
+`PROVENANCE.md`/`NOTICE` (the name LordOS-themes uses; a theme from kit 0.1 with `THIRD_PARTY.md` still passes, and
+`node scripts/migrate.mjs <theme>` renames it). GPL code is never copied into a theme LordOS distributes. A port says "inspired by ‹project›"
 with a link and has a name of its own. The plugin's port skill and the check enforce it.
+
+## What LordOS gives a community theme
+
+`scripts/lib/lordos-api.json` lists, per LordOS release, every name `react`, `@lordos/sdk` and `@lordos/apps` give a
+community theme (from LordOS's `sdk/themeapi.js`, the facade's allowlist), which model needs which capability, and what
+lord-themec accepts (`../` imports) and the facade takes (shortcut tables). `check` uses the entry of the release a theme
+names in `minLordOS`. Regenerate it from a checkout with
+`node scripts/gen-api.mjs --lordos <checkout> --release <version>`; `LORDOS_SRC=<checkout> npm test` fails while the
+shipped entry and the checkout disagree.
 
 ## The doc snapshot
 
@@ -124,8 +135,8 @@ empaqueta y abre el issue para compartirlo con el proyecto.
 
 **Comandos** (nombre completo `/lordos-theme-kit:lordos-theme`, abreviado acá como `/lordos-theme`; también podés pedirlo con tus palabras): `/lordos-theme new <Nombre>` (un tema que ya pasa las verificaciones, con textos en inglés, español y
 portugués), `check` (las verificaciones que LordOS planea hacer al instalar un tema de la comunidad), `build` (con un
-checkout de LordOS en `LORDOS_SRC`), `screenshot` (capturas sin monitor: claro, oscuro y árabe; necesita Debian 13 y
-`make -C server`), `package` (el `.zip` solo con código fuente y SHA-256) y `publish` (escribe el issue "New desktop
+checkout de LordOS en `LORDOS_SRC`), `screenshot` (capturas sin monitor con el tema instalado como tema de la comunidad:
+claro, oscuro y árabe; necesita Debian 13 y `make -C server build/lord-server-test`), `package` (el `.zip` solo con código fuente y SHA-256) y `publish` (escribe el issue "New desktop
 style: ‹nombre›" para lordbasex/LordOS, **te lo muestra completo y pregunta antes de enviarlo**).
 
 **Límites hoy:** los temas de la comunidad solo se instalan en builds de desarrollo de LordOS hasta que exista la pieza

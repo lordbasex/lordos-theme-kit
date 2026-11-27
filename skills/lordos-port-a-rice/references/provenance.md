@@ -1,4 +1,4 @@
-# Provenance: THIRD_PARTY.md, NOTICE and the issue section
+# Provenance: PROVENANCE.md, NOTICE and the issue section
 
 LordOS's rule (docs/drafts/COMMUNITY-THEMES.md, "How we treat other projects' designs"): we take the idea, we never copy
 code unless its licence allows it, every condition is met and it fits as is; GPL code is never copied into a theme
@@ -15,7 +15,7 @@ name of its own.
 | CC-BY / CC-BY-SA (art) | yes | — | Art: credit; -SA binds the result: avoid in a theme |
 | none stated | yes | **no** | All rights reserved by default |
 
-## THIRD_PARTY.md template
+## PROVENANCE.md template
 
 ```markdown
 # Provenance and credits: <Theme name>
@@ -60,4 +60,4 @@ Permission is hereby granted, free of charge, … (the full MIT text)
 ## Naming
 
 Pick a name of its own ("Lord Celeste" for a layout inspired by Caelestia). Don't use the original's name or logo as the
-theme's name or in its art; "inspired by" goes in the description and THIRD_PARTY.md.
+theme's name or in its art; "inspired by" goes in the description and PROVENANCE.md.

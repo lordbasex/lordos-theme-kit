@@ -81,7 +81,10 @@ No ready-made panels: draw them from SDK stores and controls.
 - Desktop widgets: `<DesktopWidgets layer="below" />` before the windows and `layer="above"` after.
 - Shortcuts: `useShortcuts({ grabs, table, onSuperTap })` (`grabs` names a fixed list, e.g. `switcherGrabs('classic')`);
   mount `<AppSwitcher />` and open it with `openSwitcher(switcherHold(e), e.shift)`. Table rows
-  `{ id, keys: ['Meta+E'], run, label: '<translation key>', group }`.
+  `{ id, keys: ['Meta+E'], run, label: '<translation key>', group }` (docs/SHORTCUTS.md). A community theme's keys need
+  ❖, ⌃ or ⌥ (or are Esc, F1–F24). On LordOS 0.8.9.6.2 the community facade drops `keys` tables (a LordOS bug, being
+  fixed), so nothing should need a shortcut there; never write `combo:` instead, which stops every shortcut on 0.8.9.6.2.
+  `onSuperTap` works.
 
 ## Not the theme's
 

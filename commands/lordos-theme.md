@@ -19,15 +19,21 @@ argument. With no subcommand, show this list with one line each and ask what the
 2. Run `node ${CLAUDE_PLUGIN_ROOT}/scripts/new.mjs "<Name>" --author "<who>" --license <SPDX> [--dir …] [--description …]`.
 3. Run `node ${CLAUDE_PLUGIN_ROOT}/scripts/check.mjs <new folder>` and show the result (it should have no errors; the
    only warning is the 32 languages still to translate).
-4. Explain the layout in a few lines (theme.json, tokens.js, index.jsx, components/, locales/, THIRD_PARTY.md) and what
+4. Explain the layout in a few lines (theme.json with its "id", tokens.js, index.jsx, components/, locales/, PROVENANCE.md) and what
    to do next: change tokens and components, then `check`, `build`, `screenshot`. Offer to translate the texts into the
    other 32 languages, listing which ones a native speaker should review.
 
-## check [dir] [--lordos <checkout>] [--strict]
+## check [dir | file.zip] [--lordos <checkout>] [--strict]
 
-Run `node ${CLAUDE_PLUGIN_ROOT}/scripts/check.mjs <dir>` (add `--lordos` if a checkout is known, so LordOS keys are
-checked too). Show the report as it comes. Then, for each error, say in one line what to change and offer to fix them;
-group the warnings. The rules and why: the skill's `references/checks.md`. Exit code 0 means no errors.
+Run `node ${CLAUDE_PLUGIN_ROOT}/scripts/check.mjs <dir>` (add `--lordos` if a checkout is known, so LordOS keys and its
+development tree's allowlist are checked too). A `.zip` is read the way lord-themec reads it (one folder at the top named
+after theme.json's `id`, no `..`, links or duplicates) and then checked like a folder. The id is theme.json's `"id"`,
+not the folder's name. Show the report as it comes. Then, for each error, say in one line what to change and offer to
+fix them; group the warnings. An `imports.name` error means LordOS doesn't give a community theme that name (React
+Native's `Pressable`, or an SDK function outside the allowlist): replace it with what `scripts/lib/lordos-api.json`
+lists, never by reaching for `lord.*`. The rules and why: the skill's `references/checks.md`. Exit code 0 means no
+errors. A theme made with kit 0.1 may need `node ${CLAUDE_PLUGIN_ROOT}/scripts/migrate.mjs <dir>` (THIRD_PARTY.md →
+PROVENANCE.md, theme.json's `id`).
 
 ## build [dir] [--lordos <checkout>]
 
@@ -46,10 +52,15 @@ Settings → Appearance → Desktop style.
 
 ## screenshot [dir] [--lordos <checkout>] [--variants "en:dark en:light ar:dark"] [--size 1280x800] [--full]
 
-Run `sh ${CLAUDE_PLUGIN_ROOT}/scripts/screenshot.sh <dir> --lordos <checkout>` (it builds first). It starts a headless
-`lord-server` with the theme and a short tour (empty desktop; Text Editor and Calculator; Characters), in light, dark and
-Arabic, and saves PNGs in `<dir>/screenshots/`. Prerequisites, if it says "skipped": Debian 13 with the build packages
-listed in LordOS's `docs/VM-SETUP.md`, then `make -C server -j4` in the checkout (a development build), and `npm install`.
+Run `sh ${CLAUDE_PLUGIN_ROOT}/scripts/screenshot.sh <dir> --lordos <checkout>`. It installs the theme the way LordOS
+installs a `.zip` (its package's files, built by LordOS's own compiler through `server/tests/community_theme_install.mjs`
+into a private home) and runs it **as a community theme**, in its restricted realm, in a headless
+`build/lord-server-test --test-hooks`, with the kit's tour after LordOS's theme host (desktop, two windows, a sidebar
+app), for dark, light and Arabic, and saves PNGs in `<dir>/screenshots/`. Nothing is written into the checkout. It
+reports whether the theme started, which `lord.*` calls were refused and whether the watchdog took it off: a failure
+there is a failure on a person's LordOS too, so fix it before anything else. Prerequisites, if it says "skipped":
+Debian 13 with the build packages listed in LordOS's `docs/VM-SETUP.md`, then `npm install && npm run build` and
+`make -C server -j4 build/lord-server-test` in the checkout (a development build of 0.8.9.6.2 or later).
 Look at every screenshot with the Read tool and report what looks wrong (overlaps, text cut, unreadable contrast, a
 menu off screen, RTL not mirrored). `--full` adds Settings, Files and the Terminal: warn that those show the person's
 name, user name, host name and disks, and must be reviewed before sharing.

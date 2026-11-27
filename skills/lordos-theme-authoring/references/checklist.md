@@ -6,7 +6,8 @@ Source: LordOS `docs/THEMES-GUIDE.md` §5 ("Checklist before sharing a theme"), 
 Automatic:
 
 - [ ] `/lordos-theme check`: no errors (and read every warning).
-- [ ] `/lordos-theme screenshot`: light, dark and Arabic finish their tour with no `TypeError`/`ReferenceError`.
+- [ ] `/lordos-theme screenshot`: as a community theme, light, dark and Arabic start in the restricted realm and finish
+      their tour with no `TypeError`/`ReferenceError` and no refused call.
 - [ ] `/lordos-theme package`: the `.zip` and its SHA-256.
 
 On a real development session (screenshots with `screendump` or the Screenshots app):
@@ -29,5 +30,5 @@ On a real development session (screenshots with `screendump` or the Screenshots 
 - [ ] **Login and lock screen** untouched; nothing imitates them.
 - [ ] **Notifications, search, permission prompts and the power dialog** look right with your tokens, and the privacy
       indicators are visible.
-- [ ] **Provenance**: THIRD_PARTY.md says what inspired it, what was written new, any reused code and its licence.
+- [ ] **Provenance**: PROVENANCE.md says what inspired it, what was written new, any reused code and its licence.
 - [ ] **No personal data** in the screenshots (the `--full` tour shows the person's name, user, host and disks).

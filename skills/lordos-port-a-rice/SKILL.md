@@ -17,18 +17,18 @@ LordOS's SDK. So a port is a **rebuild of the design**, not a translation of cod
   components for LordOS. Most rice code couldn't run anyway (QML, GJS, Yuck, shell scripts).
 - **Code only when its licence allows it, every condition is met, and it fits as is** — in practice an MIT/BSD/Apache
   snippet (a colour function, a small pure algorithm). Its copyright and licence notice go into the theme's `NOTICE`
-  (or `THIRD_PARTY.md`), naming the file and the change.
+  (or `PROVENANCE.md`), naming the file and the change.
 - **GPL code is never copied** into a theme LordOS distributes (caelestia-dots/shell, end-4/dots-hyprland, many rices are
   GPL-3.0). Not translated line by line either: a mechanical QML→JSX translation is a derivative work. Read to
   understand, close the file, write fresh.
 - **Assets**: wallpapers, icons, fonts and sounds from a rice have their own licences (often none = all rights
   reserved). Don't ship them; use LordOS's wallpapers (`lordosWallpapers`), drawn glyphs, or art the person owns.
 - **Name and credit**: give the port **a name of its own** and say "inspired by <project> (<owner/repo>)" with a link
-  in `theme.json`'s description and `THIRD_PARTY.md`, crediting the original authors. Example: LordOS's Lord Celeste,
+  in `theme.json`'s description and `PROVENANCE.md`, crediting the original authors. Example: LordOS's Lord Celeste,
   "Layout inspired by Caelestia (caelestia-dots/shell); no code from it".
 - If you can't tell a file's licence, treat it as not reusable.
 
-Fill `THIRD_PARTY.md` as you go (`references/provenance.md` has the template and the issue section it feeds).
+Fill `PROVENANCE.md` as you go (`references/provenance.md` has the template and the issue section it feeds).
 
 ## 2. Map the concepts
 
@@ -66,8 +66,8 @@ Fill `THIRD_PARTY.md` as you go (`references/provenance.md` has the template and
 1. Ask for the source: repository URL, a screenshot, the licence. Read the licence before reading code.
 2. List the pieces (bar, launcher, panels, notifications, OSD, lock, keybinds) and map each with the table; mark what
    can't come.
-3. `/lordos-theme new "<own name>" --description "… Inspired by <Project> (<owner/repo>)."`; fill `THIRD_PARTY.md`.
+3. `/lordos-theme new "<own name>" --description "… Inspired by <Project> (<owner/repo>)."`; fill `PROVENANCE.md`.
 4. Rebuild piece by piece; `/lordos-theme check` after each; light, dark and right to left from the start (rices are
    usually dark-only and left-to-right only: LordOS needs both modes and RTL).
 5. `/lordos-theme screenshot`, compare with the original's screenshots for the layout (never pixel-copy their art).
-6. `/lordos-theme publish`: the issue's provenance section comes from `THIRD_PARTY.md`.
+6. `/lordos-theme publish`: the issue's provenance section comes from `PROVENANCE.md`.

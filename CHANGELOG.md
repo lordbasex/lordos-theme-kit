@@ -5,6 +5,44 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed (review of a community theme, 2026-11-27)
+- `check` compares every named import of `react`, `@lordos/sdk` and `@lordos/apps` with what LordOS gives a community
+  theme (`imports.name`): a theme importing `Pressable`, `MaterialIcon`, `useSystemState`, `useSystemControls`,
+  `useMediaSession`, `useSystemClock` or `registerTranslations` passed and then crashed. The allowlist is generated from
+  LordOS's `sdk/themeapi.js` by `scripts/gen-api.mjs` into `scripts/lib/lordos-api.json`, one entry per release, chosen
+  by the theme's `minLordOS`. A model used without its capability warns. The template's Dock imported `DOCK_LAUNCHER`,
+  which the facade doesn't give: fixed.
+- React Native components and props are flagged (`rn.component`, `rn.prop`, `rn.style`): `Pressable`, `Touchable*`,
+  `FlatList`, `SafeAreaView`, `StyleSheet.create`; `onPress`, `source`, `resizeMode`, `placeholderTextColor`, `inset`…
+- Files named in code or `theme.json` must exist and be loadable (`assets.missing`, `assets.type`, `assets.outside`):
+  wallpapers, images, fonts and icon fonts; `wallpaper.default` given a file name is an error.
+- `email` and `organization` are fields LordOS reads (no more "not a field LordOS reads"); descriptions up to 240.
+- `i18n.literal` catches strings shown from JSX expressions; `i18n.dictionary` catches texts by language and text tables
+  in code or `.json` data; `locales/` is required (`i18n.none` is an error).
+- `i18n.unused` leaves out theme.json's option labels and its count matches its list.
+- `../` imports follow lord-themec: refused on 0.8.9.6.2 (its `code.path` rule refuses any string starting with `../`,
+  imports too); `gen-api.mjs` records what each release's compiler does, so the kit follows when LordOS relaxes it. The
+  code refusals are lord-themec's list (`constructor`, `Reflect`, `Proxy`, `Symbol.for`, `__` names, `self`/`top`…).
+- The template's shortcut table keeps the documented `keys` form and needs no shortcut on 0.8.9.6.2, where the facade
+  drops `keys` tables (a LordOS bug being fixed); `combo` entries, which stop every shortcut there, are an error.
+- `screenshot.sh` installs the theme through LordOS's `community_theme_install.mjs` and runs it as a community theme in
+  `lord-server-test --test-hooks`, from a private copy of `assets/`: it reports a theme that doesn't start, refused calls
+  and the watchdog, and never writes into the LordOS checkout or its code manifest.
+- The id comes from theme.json's `"id"` (the template writes it), not the folder's name (`theme-in` for an unpacked
+  `in/`). Security: an id that isn't `[A-Za-z0-9_-]{1,26}` never builds a path (`build`, `package`, `screenshot`), and
+  `build` never writes through a link.
+- Credits live in `PROVENANCE.md`, the name LordOS-themes uses; `THIRD_PARTY.md` still counts, with a warning, and
+  `scripts/migrate.mjs` renames it and adds `"id"`.
+- `check` takes a `.zip` and reads it the way lord-themec does (`scripts/lib/zipcheck.mjs`, mirroring `zipread.c`): one
+  folder at the top named after the id, no `..`, links or duplicates; `"community": true`; never an official id.
+  `package` reads its archive back the same way.
+
+### Depends on LordOS
+- `scripts/lib/lordos-api.json`'s 0.8.9.6.2 entry was generated from LordOS's development tree (2026-11-27); regenerate it
+  when the facade, lord-themec's `../` rule or the shortcut table form changes (`LORDOS_SRC=<checkout> npm test` fails
+  while they disagree).
+- lord-themec installs `THIRD_PARTY.md` but not `PROVENANCE.md` (the file is accepted, only not copied).
+
 ### Changed
 - Follows LordOS's community themes (part 2, in its development tree since 2026-11-26; docs/THEMES-GUIDE.md §6): a theme
   installed from a file runs with a restricted `lord` of five functions (`getLayout`, `setStyle`, `measureText`, `now`,
