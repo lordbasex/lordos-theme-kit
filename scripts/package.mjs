@@ -13,7 +13,7 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import { checkTheme, formatReport } from './check.mjs';
-import { KIT_VERSION, LORDOS_VERSION, flagValue, positional } from './lib/common.mjs';
+import { KIT_VERSION, LORDOS_VERSION, THEME_ID, flagValue, positional } from './lib/common.mjs';
 import { writeZip } from './lib/zip.mjs';
 
 const sha = (b) => createHash('sha256').update(b).digest('hex');
@@ -22,6 +22,9 @@ export function packageTheme(dir, { out } = {}) {
   const r = checkTheme(dir);
   if (r.errors) return { ok: false, report: r };
   const id = r.theme;
+  // the check refuses a bad id; the archive's folder and the file name are built from it, so never without it
+  if (!THEME_ID.test(id)) return { ok: false, report: r };
+  if (r.meta && typeof r.meta.version === 'string' && !/^[0-9A-Za-z.+-]{1,40}$/.test(r.meta.version)) return { ok: false, report: r };
   const files = r.files.filter((f) => !f.startsWith('screenshots/')).sort((a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b)));
   const entries = files.map((f) => ({ path: f, data: fs.readFileSync(path.join(r.dir, f)) }));
   const manifest = {

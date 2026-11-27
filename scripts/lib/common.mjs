@@ -21,16 +21,37 @@ export const themeNamespace = (id) => `theme-${id}`;
 
 // The theme's id: theme.json's "id" (the kit writes it; LordOS itself takes the id from the .zip's one folder, which
 // package.mjs names after it), else the id of the MANIFEST.json a package carries (an unpacked .zip), else the folder's
-// name. → { id, from: 'theme.json' | 'MANIFEST.json' | 'folder' }
+// name. → { id, from: 'theme.json' | 'MANIFEST.json' | 'folder', valid }
+// theme.json is the theme author's data: an id that isn't THEME_ID (say "../../x") is reported as it is with
+// valid: false, for the check to refuse; anything that builds a path from the id uses safeThemeId instead.
 export function themeIdOf(dir) {
   const abs = path.resolve(dir);
   for (const [file, from] of [['theme.json', 'theme.json'], ['MANIFEST.json', 'MANIFEST.json']]) {
-    try {
-      const j = readJson(path.join(abs, file));
-      if (j && typeof j === 'object' && typeof j.id === 'string' && j.id) return { id: j.id, from };
-    } catch { /* missing or not JSON: the check says so */ }
+    let j;
+    try { j = readJson(path.join(abs, file)); } catch { continue; /* missing or not JSON: the check says so */ }
+    if (j && typeof j === 'object' && j.id !== undefined) return { id: String(j.id), from, valid: typeof j.id === 'string' && THEME_ID.test(j.id) };
   }
-  return { id: path.basename(abs), from: 'folder' };
+  const id = path.basename(abs);
+  return { id, from: 'folder', valid: THEME_ID.test(id) };
+}
+
+// The id, only when it is safe in a path ([A-Za-z0-9_-], at most 26): throws otherwise, whatever --force says.
+export function safeThemeId(dirOrId) {
+  const r = typeof dirOrId === 'object' ? dirOrId : themeIdOf(dirOrId);
+  if (!r.valid || !THEME_ID.test(r.id)) throw new Error(`"${String(r.id).slice(0, 40)}" (${r.from}) is not a theme id: letters, digits, - and _, at most 26 characters`);
+  return r.id;
+}
+
+// <parent>/<id>, checked to be a direct child of parent and not a link (an id is never a path).
+export function childPath(parent, id) {
+  if (!THEME_ID.test(id)) throw new Error(`"${String(id).slice(0, 40)}" is not a theme id`);
+  const base = path.resolve(parent);
+  const dest = path.resolve(base, id);
+  if (path.dirname(dest) !== base || path.basename(dest) !== id) throw new Error(`${dest} is not inside ${base}`);
+  let st = null;
+  try { st = fs.lstatSync(dest); } catch { /* not there yet */ }
+  if (st && st.isSymbolicLink()) throw new Error(`${dest} is a link: refusing to write through it`);
+  return dest;
 }
 
 // Generated or local files a theme folder may hold that are never checked or packaged.

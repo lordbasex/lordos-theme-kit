@@ -122,7 +122,7 @@ export function checkTheme(dir, opts = {}) {
       abs = path.join(abs, subs[0].name);
     }
   }
-  const { id, from } = opts.id ? { id: opts.id, from: 'archive' } : themeIdOf(abs);
+  const { id, from } = opts.id ? { id: String(opts.id), from: 'archive' } : themeIdOf(abs);
   const result = { theme: id, idFrom: from, dir: abs, kit: KIT_VERSION, lordos: LORDOS_VERSION, findings, files: [], meta: null };
   const where = { 'theme.json': 'theme.json\'s "id"', 'MANIFEST.json': 'MANIFEST.json\'s "id"', folder: 'the folder name', archive: 'the archive\'s folder' }[from];
   if (!THEME_ID.test(id)) add('error', 'id', from === 'theme.json' ? 'theme.json' : null, null, `the theme's id "${String(id).slice(0, 40)}" (${where}): letters, digits, - and _ only, at most 26 characters`);

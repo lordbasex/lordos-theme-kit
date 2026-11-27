@@ -541,6 +541,30 @@ test('build: copies source and locales into a checkout, never over an official t
   assert.throws(() => installIntoCheckout(clash, src), /wasn't put there/);
 });
 
+test('build, package: a hostile id in theme.json never becomes a path', () => {
+  const src = tmp();
+  for (const l of ['en', 'es', 'pt']) fs.mkdirSync(path.join(src, 'assets', 'locales', l), { recursive: true });
+  fs.mkdirSync(path.join(src, 'themes'), { recursive: true });
+  const victim = path.join(src, 'keep');
+  write(victim, 'precious.txt', 'x');
+  for (const bad of ['../keep', '../../x', '/tmp/x', 'a/b', '..', '', 'x'.repeat(27)]) {
+    const s = fresh();
+    edit(s.dir, 'theme.json', (j) => JSON.stringify({ ...JSON.parse(j), id: bad }));
+    assert.throws(() => installIntoCheckout(s.dir, src), /not a theme id/, bad);
+    assert.throws(() => installIntoCheckout(s.dir, src, { force: true }), /not a theme id/, `${bad} --force`);
+    assert.ok(rules(checkTheme(s.dir)).includes('id'), bad);
+    const out = tmp();
+    assert.equal(packageTheme(s.dir, { out }).ok, false, bad);
+    assert.deepEqual(fs.readdirSync(out), []);
+  }
+  assert.ok(fs.existsSync(path.join(victim, 'precious.txt')));
+  // themes/<id> that is a link is never written through
+  const s = fresh();
+  fs.symlinkSync(victim, path.join(src, 'themes', 'test-glass'));
+  assert.throws(() => installIntoCheckout(s.dir, src, { force: true }), /is a link/);
+  assert.ok(fs.existsSync(path.join(victim, 'precious.txt')));
+});
+
 // ---------- docs snapshot ----------
 
 test('docs: the snapshot is there and consistent', () => {

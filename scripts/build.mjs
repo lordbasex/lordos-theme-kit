@@ -14,14 +14,16 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { checkTheme, formatReport } from './check.mjs';
-import { lordosSource, lordosVersionOf, compareVersions, LORDOS_VERSION, themeNamespace, themeIdOf, walk, positional } from './lib/common.mjs';
+import { lordosSource, lordosVersionOf, compareVersions, LORDOS_VERSION, themeNamespace, safeThemeId, childPath, walk, positional } from './lib/common.mjs';
 
 const MARK = '.lordos-theme-kit';     // in <checkout>/themes/<id>: this folder was put there by the kit
 
 export function installIntoCheckout(themeDir, src, { force = false } = {}) {
   const abs = path.resolve(themeDir);
-  const { id } = themeIdOf(abs);
-  const dest = path.join(src, 'themes', id);
+  const id = safeThemeId(abs);                      // theme.json's id is the author's data: never a path
+  const themes = path.join(src, 'themes');
+  if (fs.existsSync(themes) && fs.lstatSync(themes).isSymbolicLink()) throw new Error(`${themes} is a link: refusing to write through it`);
+  const dest = childPath(themes, id);
   if (path.resolve(dest) === abs) return { id, dest, inPlace: true, locales: copyLocales(abs, src, id) };
   if (fs.existsSync(dest) && !fs.existsSync(path.join(dest, MARK)) && !force) {
     throw new Error(`${dest} exists and wasn't put there by lordos-theme-kit (an official theme?): rename your theme's folder, or --force`);
@@ -42,8 +44,9 @@ function copyLocales(abs, src, id) {
   const out = [];
   for (const f of fs.readdirSync(dir).filter((x) => x.endsWith('.json'))) {
     const lang = f.slice(0, -5);
+    if (!/^[A-Za-z]{2,3}(-[A-Za-z]{2,4})?$/.test(lang)) continue;
     const target = path.join(src, 'assets', 'locales', lang);
-    if (!fs.existsSync(target)) continue;      // not a language of this LordOS
+    if (!fs.existsSync(target) || fs.lstatSync(target).isSymbolicLink()) continue;      // not a language of this LordOS
     fs.copyFileSync(path.join(dir, f), path.join(target, `${themeNamespace(id)}.json`));
     out.push(lang);
   }
