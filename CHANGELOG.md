@@ -5,6 +5,12 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed (LordOS 0.8.9.6.3: Celeste left LordOS, 2026-11-28)
+- `celeste` is no longer one of LordOS's own ids (`OFFICIAL_IDS`): Celeste, by u/ExcuseOutside4981, is a community theme
+  in lordbasex/LordOS-themes-community. A theme may take an id an official theme had before a release only with that
+  release as its `minLordOS` (`FORMERLY_OFFICIAL`: `celeste` since 0.8.9.6.3), since an older LordOS still refuses it
+  (`officialId`). Test in `tests/kit.test.mjs`; the authoring skill's references say so.
+
 ### Fixed (Meridian 1.1.1 on a LordOS 0.8.9.6.2 test build, 2026-11-28)
 - `migrate` gave a theme without an `id` its folder's name: Meridian kept in a folder named `v111` became `"id": "v111"`
   while its texts are `theme-meridian.…`. The id now comes from the `theme-<id>.` namespace the theme's code and

@@ -112,6 +112,16 @@ test('new: refuses official ids, bad licences, an existing folder', () => {
   assert.equal(slug('Ñandú Glass — Pro!'), 'nandu-glass-pro');
 });
 
+test('check: an id LordOS\'s own theme had (celeste, until 0.8.9.6.3) only with that minLordOS or later', () => {
+  const s = fresh('Celeste');
+  assert.equal(path.basename(s.dir), 'celeste');
+  let r = checkTheme(s.dir);
+  assert.ok(r.findings.some((f) => f.rule === 'id' && f.level === 'error' && /until 0\.8\.9\.6\.3/.test(f.message)), JSON.stringify(r.findings));
+  edit(s.dir, 'theme.json', (j) => JSON.stringify({ ...JSON.parse(j), minLordOS: '0.8.9.6.3' }, null, 2));
+  r = checkTheme(s.dir);
+  assert.ok(!r.findings.some((f) => f.rule === 'id' && f.level === 'error'), JSON.stringify(r.findings.filter((f) => f.rule === 'id')));
+});
+
 test('check: forbidden code is caught', () => {
   const s = fresh();
   write(s.dir, 'components/Bad.jsx', [
