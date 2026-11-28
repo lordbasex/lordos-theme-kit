@@ -24,6 +24,7 @@ import { Window, TITLE_H } from './components/Window.jsx';
 import { TopBar, BAR_H } from './components/TopBar.jsx';
 import { Dock, DOCK_GAP, dockHeight } from './components/Dock.jsx';
 import { Menu } from './components/Menu.jsx';
+import { escapeOpen, escapeTop } from './components/escape.js';
 
 // The free area for windows on each display (docs/DISPLAYS.md): without its bar, and without the Dock on the main one.
 // Maximize, snapping and new windows use it; called again when the settings it reads change (the effect in App).
@@ -42,13 +43,15 @@ configureWindows({ apps, workArea: areaFor, chrome: { w: 2, h: TITLE_H + 2 } });
 // This theme's own shortcuts, in the form docs/SHORTCUTS.md documents: { id, keys: ['Alt+F4', …], run, label, group }.
 // The SDK adds the common ones (search, clipboard, lock, quit…) and runs them all from one dispatcher. Labels are
 // translation keys, shown in the shortcuts help. A community theme's keys need ❖ (Meta), ⌃ (Ctrl) or ⌥ (Alt), or are
-// Esc or F1–F24. On LordOS 0.8.9.6.2 the community-theme facade drops `keys` tables (a LordOS bug, being fixed), so
-// these don't run there yet: nothing in this theme needs a shortcut (❖ alone opens the launcher through onSuperTap,
-// windows close from their frame, the Dock switches apps). Never write `combo:` instead: on 0.8.9.6.2 an entry with it
-// reaches the dispatcher without `keys` and stops every shortcut, LordOS's own too.
+// Esc or F1–F24. The table runs whichever window has the keyboard (checked on LordOS 0.8.9.6.2: Alt+Tab, Alt+F4, Esc),
+// unlike the theme's own addListener('keydown'), which hears nothing while a LordOS app's window is focused: a menu or
+// panel that closes with Escape needs a { keys: ['Escape'], when, run } entry too (closeMenu below, escape.js).
+// Never write `combo:` instead: on 0.8.9.6.2 an entry with it reaches the dispatcher without `keys` and stops every shortcut.
 const table = (ui) => [
   { id: 'switchApps', keys: switcherKeys('alt'), run: (e) => openSwitcher(switcherHold(e), e.shift), label: '__NS__.shortcuts.switchApps', group: 'windows' },
   { id: 'closeWindow', keys: ['Alt+F4'], run: () => { const f = ui.current.focused; if (f) wm.close(f); }, label: '__NS__.shortcuts.closeWindow', group: 'windows' },
+  // Escape closes an open menu even while an app's window has the keyboard (components/escape.js)
+  { id: 'closeMenu', keys: ['Escape'], when: escapeOpen, run: escapeTop },
 ];
 
 function App() {

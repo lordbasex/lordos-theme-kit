@@ -16,7 +16,7 @@ import { slug, compareVersions, LANGUAGES } from '../scripts/lib/common.mjs';
 import { readThemeZip } from '../scripts/lib/zipcheck.mjs';
 import { installIntoCheckout } from '../scripts/build.mjs';
 import { cutWayland } from '../scripts/refresh-docs.mjs';
-import { migrateTheme } from '../scripts/migrate.mjs';
+import { migrateTheme, idFromTexts } from '../scripts/migrate.mjs';
 import { stageTheme } from '../scripts/stage.mjs';
 import { generate as generateApi, facadeNames, loadApi, apiFor } from '../scripts/gen-api.mjs';
 
@@ -472,6 +472,16 @@ test('provenance: PROVENANCE.md (LordOS-themes\' name); an older THIRD_PARTY.md 
   r = checkTheme(s.dir);
   assert.ok(!r.findings.some((f) => f.rule.startsWith('provenance.')));
   assert.deepEqual(migrateTheme(s.dir), []);
+});
+
+test('migrate: the id comes from the namespace the texts use, not a folder named otherwise', () => {
+  const s = fresh();
+  const other = path.join(path.dirname(s.dir), 'v111');
+  fs.renameSync(s.dir, other);
+  edit(other, 'theme.json', (j) => { const o = JSON.parse(j); delete o.id; return JSON.stringify(o); });
+  assert.equal(idFromTexts(other), 'test-glass');
+  assert.ok(migrateTheme(other).includes('theme.json: "id": "test-glass"'));
+  assert.equal(JSON.parse(fs.readFileSync(path.join(other, 'theme.json'), 'utf8')).id, 'test-glass');
 });
 
 // ---------- zip + package ----------

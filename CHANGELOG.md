@@ -5,6 +5,15 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed (Meridian 1.1.1 on a LordOS 0.8.9.6.2 test build, 2026-11-28)
+- `migrate` gave a theme without an `id` its folder's name: Meridian kept in a folder named `v111` became `"id": "v111"`
+  while its texts are `theme-meridian.…`. The id now comes from the `theme-<id>.` namespace the theme's code and
+  `theme.json` already use, and from the folder only when there is none.
+- The template's menus didn't close with Escape while a LordOS app's window had the keyboard: a community theme's own
+  `addListener('keydown')` hears nothing then. Its shortcut table, which runs whatever window is in front, now has an
+  Escape entry (`when` a menu is open) that closes the newest one (`components/escape.js`). The table's comment no longer
+  says 0.8.9.6.2 drops `keys` tables: Alt+Tab, Alt+F4 and Escape run there.
+
 ### Fixed (review of a community theme, 2026-11-27)
 - `check` compares every named import of `react`, `@lordos/sdk` and `@lordos/apps` with what LordOS gives a community
   theme (`imports.name`): a theme importing `Pressable`, `MaterialIcon`, `useSystemState`, `useSystemControls`,

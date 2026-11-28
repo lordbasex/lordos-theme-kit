@@ -6,6 +6,7 @@
 //   <Menu t={tokens} at={{ x, y }} items={…} onClose={…} />      opens downwards from y
 //   <Menu t={tokens} at={{ x, bottom }} items={…} onClose={…} />  opens upwards, its bottom `bottom` px above the screen's
 import { View, Text, Layer, ScrollView, screen, direction, addListener } from '@lordos/sdk';
+import { onEscape } from './escape.js';
 import { useEffect, useState } from 'react';
 
 const W = 248;
@@ -14,6 +15,7 @@ const SEP = 9;
 
 export function Menu({ t, at, items, onClose }) {
   useEffect(() => addListener('keydown', (e) => { if (e.key === 'Escape') onClose(); }), [onClose]);
+  useEffect(() => onEscape(onClose), [onClose]);   // Escape while an app's window has the keyboard (index.jsx's table)
   const flat = [];
   const add = (list) => {
     for (const it of list || []) {
