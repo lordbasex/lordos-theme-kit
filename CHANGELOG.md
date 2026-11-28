@@ -20,11 +20,13 @@ versions follow [Semantic Versioning](https://semver.org/).
 - `i18n.literal` catches strings shown from JSX expressions; `i18n.dictionary` catches texts by language and text tables
   in code or `.json` data; `locales/` is required (`i18n.none` is an error).
 - `i18n.unused` leaves out theme.json's option labels and its count matches its list.
-- `../` imports follow lord-themec: refused on 0.8.9.6.2 (its `code.path` rule refuses any string starting with `../`,
-  imports too); `gen-api.mjs` records what each release's compiler does, so the kit follows when LordOS relaxes it. The
+- `../` imports follow lord-themec: LordOS 0.8.9.6.2 accepts a parent import that stays inside the theme and refuses one
+  that leaves it; `gen-api.mjs` records what each release's compiler does (`themec.parentImports`), so a theme whose
+  `minLordOS` is older is told they only work from 0.8.9.6.2 on. The
   code refusals are lord-themec's list (`constructor`, `Reflect`, `Proxy`, `Symbol.for`, `__` names, `self`/`top`…).
-- The template's shortcut table keeps the documented `keys` form and needs no shortcut on 0.8.9.6.2, where the facade
-  drops `keys` tables (a LordOS bug being fixed); `combo` entries, which stop every shortcut there, are an error.
+- The template's shortcut table keeps the documented `keys` form, which LordOS 0.8.9.6.2's community facade takes
+  (`{ id, keys, run, when, repeat, label, group }`, up to 64 entries and 8 keys each). A `combo:` entry is a warning
+  there (read as a single key) and an error on a facade that takes only `combo` (`facade.shortcuts` in the API file).
 - `screenshot.sh` installs the theme through LordOS's `community_theme_install.mjs` and runs it as a community theme in
   `lord-server-test --test-hooks`, from a private copy of `assets/`: it reports a theme that doesn't start, refused calls
   and the watchdog, and never writes into the LordOS checkout or its code manifest.

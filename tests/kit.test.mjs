@@ -400,26 +400,26 @@ test('check: i18n.unused leaves out theme.json\'s labels, and its count matches 
   assert.equal(listed.length + Number(/and (\d+) more/.exec(u.message)[1]), 12);
 });
 
-test('check: "../" imports follow lord-themec (LordOS 0.8.9.6.2 refuses them, even inside the theme)', () => {
+test('check: "../" imports follow lord-themec (0.8.9.6.2 accepts them inside the theme; a release that refuses them warns)', () => {
   const s = fresh();
   write(s.dir, 'components/Up.jsx', "import { makeTheme } from '../tokens.js';\nimport { Menu } from './../components/Menu.jsx';\nexport const Up = makeTheme && Menu;\n");
   let r = checkTheme(s.dir);
-  const p = r.findings.filter((f) => f.rule === 'code.path');
-  assert.deepEqual(p.map((f) => f.line), [1], JSON.stringify(p));
-  assert.match(p[0].message, /lord-themec \(LordOS 0\.8\.9\.6\.2\) refuses/);
+  assert.ok(!rules(r).includes('code.path'), JSON.stringify(r.findings.filter((f) => f.rule === 'code.path')));
   assert.ok(!rules(r).includes('imports.outside'));
-  // a release whose compiler accepts parent imports inside the theme: fine from it on, refused before it
+  // an older release whose compiler refuses parent imports: refused there, fine from 0.8.9.6.2 on
   const api = loadApi();
   const base = api.releases['0.8.9.6.2'];
   const file = path.join(tmp(), 'api.json');
-  fs.writeFileSync(file, JSON.stringify({ format: 1, releases: { '0.8.9.6.2': base, '0.9.0': { ...base, themec: { parentImports: true } } } }));
+  fs.writeFileSync(file, JSON.stringify({ format: 1, releases: { '0.8.9.6.1': { ...base, themec: { parentImports: false } }, '0.8.9.6.2': base } }));
+  edit(s.dir, 'theme.json', (j) => JSON.stringify({ ...JSON.parse(j), minLordOS: '0.8.9.6.1' }));
   r = checkTheme(s.dir, { apiFile: file });
-  assert.match(r.findings.find((f) => f.rule === 'code.path').message, /only from LordOS 0\.9\.0 on/);
-  edit(s.dir, 'theme.json', (j) => JSON.stringify({ ...JSON.parse(j), minLordOS: '0.9.0' }));
-  r = checkTheme(s.dir, { apiFile: file });
-  assert.ok(!rules(r).includes('code.path'), JSON.stringify(r.findings.filter((f) => f.rule === 'code.path')));
+  const p = r.findings.filter((f) => f.rule === 'code.path');
+  assert.deepEqual(p.map((f) => f.line), [1], JSON.stringify(p));
+  assert.match(p[0].message, /only from LordOS 0\.8\.9\.6\.2 on/);
+  edit(s.dir, 'theme.json', (j) => JSON.stringify({ ...JSON.parse(j), minLordOS: '0.8.9.6.2' }));
+  assert.ok(!rules(checkTheme(s.dir, { apiFile: file })).includes('code.path'));
   write(s.dir, 'components/Out.jsx', "import x from '../../x.js';\nexport default x;\n");
-  assert.ok(rules(checkTheme(s.dir, { apiFile: file })).includes('imports.outside'));
+  assert.ok(rules(checkTheme(s.dir)).includes('imports.outside'));
 });
 
 test('check: lord-themec\'s code refusals (constructor, Reflect, Proxy, Symbol.for, __ names, self/top)', () => {
@@ -430,20 +430,26 @@ test('check: lord-themec\'s code refusals (constructor, Reflect, Proxy, Symbol.f
   for (const want of ['code.prototype', 'code.patch', 'code.proxy', 'code.symbol', 'code.internal', 'code.global']) assert.ok(e.includes(want), `${want}: ${e}`);
 });
 
-test('template: shortcuts in the documented keys form, and nothing needs them on 0.8.9.6.2', () => {
+test('template: shortcuts in the documented keys form; combo is an error only where the facade drops keys', () => {
   const s = fresh();
   const idx = fs.readFileSync(path.join(s.dir, 'index.jsx'), 'utf8');
-  assert.ok(!/\bcombo\s*:/.test(scan(idx).masked), 'no combo entries: they stop every shortcut on 0.8.9.6.2');
+  assert.ok(!/\bcombo\s*:/.test(scan(idx).masked), 'no combo entries');
   assert.match(idx, /keys: \['Alt\+F4'\]/);
   assert.match(idx, /onSuperTap/);
   const r = checkTheme(s.dir);
-  assert.ok(r.findings.some((f) => f.rule === 'shortcuts.release' && f.level === 'info'));
-  assert.ok(!r.findings.some((f) => f.rule.startsWith('shortcuts.') && f.level !== 'info'));
+  assert.ok(!r.findings.some((f) => f.rule.startsWith('shortcuts.')), JSON.stringify(r.findings.filter((f) => f.rule.startsWith('shortcuts.'))));
   fixture(s.dir, 'components/Keys.jsx', 'shortcuts-combo.jsx');
   const r2 = checkTheme(s.dir);
-  assert.ok(r2.findings.some((f) => f.rule === 'shortcuts.combo' && f.level === 'error' && f.line === 5));
+  assert.ok(r2.findings.some((f) => f.rule === 'shortcuts.combo' && f.level === 'warning' && f.line === 5));
   const k = r2.findings.filter((f) => f.rule === 'shortcuts.key');
   assert.deepEqual(k.map((f) => f.message.split("'")[1]), ['Shift+P']);
+  // a release whose facade takes only combo (and drops keys): combo is an error and the table is noted as dead
+  const api = loadApi();
+  const file = path.join(tmp(), 'api.json');
+  fs.writeFileSync(file, JSON.stringify({ format: 1, releases: { '0.8.9.6.2': { ...api.releases['0.8.9.6.2'], facade: { shortcuts: 'combo' } } } }));
+  const r3 = checkTheme(s.dir, { apiFile: file });
+  assert.ok(r3.findings.some((f) => f.rule === 'shortcuts.combo' && f.level === 'error' && f.line === 5));
+  assert.ok(r3.findings.some((f) => f.rule === 'shortcuts.release' && f.level === 'info'));
 });
 
 test('provenance: PROVENANCE.md (LordOS-themes\' name); an older THIRD_PARTY.md is read and migrated', () => {

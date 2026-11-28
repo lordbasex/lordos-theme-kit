@@ -90,10 +90,13 @@ export function facadeNames(themeapi, index) {
       if (!/\s/.test(c)) tok = '';
     }
   }
-  // useShortcuts' table: does the facade take the documented { keys: [...] } entries (docs/SHORTCUTS.md)? 0.8.9.6.2's
-  // takes { combo } only and hands those to the dispatcher without keys
+  // useShortcuts' table: does the facade take the documented { keys: [...] } entries (docs/SHORTCUTS.md)? early 0.8.9.6.2
+  // builds took { combo } only and handed those to the dispatcher without keys; later ones sanitize each entry in
+  // themeShortcut(), which reads keys (and a single combo)
   const sc = /function themeUseShortcuts\([^)]*\)\s*\{([\s\S]*?)\n\}/.exec(themeapi);
-  const shortcuts = !sc ? 'none' : /\be\.keys\b/.test(sc[1]) ? 'keys' : /\be\.combo\b/.test(sc[1]) ? 'combo' : 'unknown';
+  const one = /function themeShortcut\([^)]*\)\s*\{([\s\S]*?)\n\}/.exec(themeapi);
+  const body = sc ? sc[1] + (one && /\bthemeShortcut\b/.test(sc[1]) ? one[1] : '') : '';
+  const shortcuts = !sc ? 'none' : /\be\.keys\b/.test(body) ? 'keys' : /\be\.combo\b/.test(body) ? 'combo' : 'unknown';
   return { sdk: [...sdk].sort(), react: [...react].sort(), capability, shortcuts };
 }
 

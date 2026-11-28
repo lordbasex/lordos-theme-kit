@@ -536,7 +536,8 @@ function checkCode(abs, rel, files, add, keys, seen, ctx) {
   // useShortcuts tables (docs/SHORTCUTS.md: { id, keys: [...], run, label, group })
   if (/\buseShortcuts\s*\(/.test(m) || /\bkeys\s*:\s*\[/.test(m)) {
     for (const mm of m.matchAll(/(?<![\w$.])combo\s*:/g)) {
-      err('shortcuts.combo', lineOf(mm.index), 'a shortcut entry takes keys: [\'Alt+F4\', …] (docs/SHORTCUTS.md); on LordOS 0.8.9.6.2 an entry with combo reaches the dispatcher without keys and stops every shortcut, LordOS\'s own too');
+      if (ctx.api.entry.facade?.shortcuts === 'keys') warn('shortcuts.combo', lineOf(mm.index), 'a shortcut entry takes keys: [\'Alt+F4\', …] (docs/SHORTCUTS.md); combo is read only as a single key');
+      else err('shortcuts.combo', lineOf(mm.index), `a shortcut entry takes keys: ['Alt+F4', …] (docs/SHORTCUTS.md); on LordOS ${ctx.api.release} an entry with combo reaches the dispatcher without keys and stops every shortcut, LordOS's own too`);
     }
     for (const mm of m.matchAll(/\bkeys\s*:\s*\[/g)) {
       const open = mm.index + mm[0].length - 1;

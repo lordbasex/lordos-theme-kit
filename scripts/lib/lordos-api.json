@@ -258,7 +258,7 @@
         "useLinuxPlayers": "media"
       },
       "facade": {
-        "shortcuts": "unknown"
+        "shortcuts": "keys"
       },
       "themec": {
         "parentImports": true
