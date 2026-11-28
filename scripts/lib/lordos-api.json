@@ -4,8 +4,8 @@
     "0.8.9.6.2": {
       "from": {
         "lordos": "0.8.9.6.1",
-        "commit": "1844d9c9ea64",
-        "themeapiSha256": "dbab45ba18a7f98391dbbd791fd2bdaf4fa18f3d38f74023767eb315e6c40c37"
+        "commit": "11b8d84f0ae5",
+        "themeapiSha256": "7a270784146fb63933c2ffff6ee1cebce3691531d5e29740b879f176d3ffc662"
       },
       "sdk": [
         "AppHost",
@@ -258,10 +258,10 @@
         "useLinuxPlayers": "media"
       },
       "facade": {
-        "shortcuts": "combo"
+        "shortcuts": "unknown"
       },
       "themec": {
-        "parentImports": false
+        "parentImports": true
       }
     }
   }
