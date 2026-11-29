@@ -202,6 +202,15 @@ test('check: manifest, licence and provenance', () => {
   assert.ok(rules(r, 'warning').includes('manifest.unknown'));
 });
 
+test('check: listing.json (the styles catalog entry) is repository data, never checked or packaged', () => {
+  const s = fresh();
+  write(s.dir, 'listing.json', JSON.stringify({ categories: ['minimal'], description: { en: 'A', es: 'B', pt: 'C' }, points: { en: ['a'], es: ['b'], pt: ['c'] } }));
+  const r = checkTheme(s.dir);
+  assert.ok(!rules(r).includes('i18n.dictionary'));
+  assert.ok(rules(r, 'info').includes('files.ignored'));
+  assert.ok(!r.files.includes('listing.json'));
+});
+
 test('check: files — links, types, names, sizes, fake images', () => {
   const s = fresh();
   fs.symlinkSync('/etc/passwd', path.join(s.dir, 'assets-link'));
