@@ -6,6 +6,12 @@ versions follow [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added (LordOS 0.8.9.6.3)
+- `theme.json` `"windowMenu"` and the `supports` name `windowMenu` ("Linux apps: one menu bar"): a theme that opens
+  LordOS's window menu (`systemMenuItems`) for every window, from the openers it names (`icon`, `titlebarRightClick`,
+  `altSpace`, `button`, `menuBar`), so a Linux app's window gets no LordOS menu row. `check` knows the field
+  (`manifest.windowMenu`: an error for a bad shape, a warning for an unknown opener or key and for a `"windowMenu"`
+  without the `supports` name); README and the authoring skill document it; `scripts/lib/lordos-api.json` gains the
+  0.8.9.6.3 entry with `systemMenuItems`, `openWindowMenu`, `useLinuxMenuRow`, `linuxMenuRowShown` and `ownMenusWindow`.
 - `theme.json` `"supports"`: the LordOS settings a theme follows (`accent`, `transparency`, `windowButtonSize`,
   `windowButtonSide`, `windowMenuTiling`, `snap`, `browserTabs`, `dock`, `taskbar`, `menuBar`, `controlCenter`), so
   Settings → Appearance and Desktop & Dock hide what it ignores. `check` knows the field (`manifest.supports`: an error

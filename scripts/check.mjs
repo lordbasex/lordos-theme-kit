@@ -42,7 +42,7 @@ const SEGMENT = /^[A-Za-z0-9_][A-Za-z0-9._-]*$/;
 // kit's proposals, approved and in LordOS's development tree since 2026-11-26 (an older LordOS ignores minLordOS and
 // drops options with theme-<id> labels).
 const KNOWN_FIELDS = new Set(['id', 'name', 'description', 'hidden', 'community', 'author', 'email', 'organization', 'license', 'version',
-  'sketch', 'options', 'desktopArrows', 'displayApps', 'wallpaper', 'minLordOS', 'capabilities', 'supports', 'windowButtonsDefault', 'mode']);
+  'sketch', 'options', 'desktopArrows', 'displayApps', 'wallpaper', 'minLordOS', 'capabilities', 'supports', 'windowButtonsDefault', 'mode', 'windowMenu']);
 // sdk/thememeta.js themeEmail: one plain address, at most 120 characters (shown as text, never opened by itself)
 const EMAIL = /^[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*\.[A-Za-z]{2,24}$/;
 // What a community theme may read, declared in theme.json "capabilities" (LordOS 0.8.9.6.2's js_theme.c; read access only).
@@ -52,7 +52,11 @@ export const CAPABILITIES = ['wifi', 'bluetooth', 'sound', 'battery', 'brightnes
 // Desktop & Dock show only these, plus the ones every theme follows; without the field, only those. An older LordOS
 // ignores the field and shows every setting.
 export const SUPPORTS = ['accent', 'transparency', 'windowButtonSize', 'windowButtonSide', 'windowMenuTiling', 'snap', 'browserTabs',
-  'dock', 'taskbar', 'menuBar', 'controlCenter'];
+  'dock', 'taskbar', 'menuBar', 'controlCenter', 'windowMenu'];
+// (LordOS 0.8.9.6.3, "Linux apps: one menu bar") theme.json "windowMenu": { "opener": [...], "linuxMenuRow": false }, with
+// "windowMenu" in "supports": where the theme opens LordOS's window menu (sdk/windowmenumodel.js OPENERS, lord-themec's
+// list). A Linux app's window then gets no LordOS menu row; a theme that doesn't declare it keeps the row.
+export const OPENERS = ['icon', 'titlebarRightClick', 'altSpace', 'button', 'menuBar'];
 const SKETCH = ['rail', 'pills', 'frame', 'menubar', 'dock', 'taskbar'];
 const LABEL = /^shell\.[A-Za-z0-9_.-]{1,80}$/;
 const OWN_KEY = /^[A-Za-z0-9_.-]{1,80}$/;
@@ -328,6 +332,20 @@ function checkManifest(abs, id, add) {
   } else warn('supports', `add "supports" (LordOS 0.8.9.6.3): the LordOS settings the theme follows (${SUPPORTS.join(', ')}); without it Settings shows only the ones every theme follows`);
   if (m.windowButtonsDefault !== undefined && m.windowButtonsDefault !== 'left' && m.windowButtonsDefault !== 'right') {
     err('windowButtonsDefault', '"windowButtonsDefault": "left" or "right" (LordOS 0.8.9.6.3, as lord-themec)');
+  }
+  if (m.windowMenu !== undefined) {
+    const wmn = m.windowMenu;
+    if (!wmn || typeof wmn !== 'object' || Array.isArray(wmn)) err('windowMenu', '"windowMenu": an object such as { "opener": ["icon", "altSpace"], "linuxMenuRow": false } (LordOS 0.8.9.6.3, as lord-themec)');
+    else {
+      for (const k of Object.keys(wmn)) if (k !== 'opener' && k !== 'linuxMenuRow') warn('windowMenu', `"windowMenu.${k}": only opener and linuxMenuRow; LordOS ignores it`);
+      if (wmn.opener !== undefined) {
+        if (!Array.isArray(wmn.opener) || wmn.opener.length > 16 || wmn.opener.some((x) => typeof x !== 'string' || !/^[A-Za-z]{1,32}$/.test(x))) {
+          err('windowMenu', `"windowMenu.opener": a list of ${OPENERS.join(', ')}`);
+        } else for (const x of wmn.opener) if (!OPENERS.includes(x)) warn('windowMenu', `"windowMenu.opener": "${x}" is not one of ${OPENERS.join(', ')}; LordOS ignores it`);
+      }
+      if (wmn.linuxMenuRow !== undefined && typeof wmn.linuxMenuRow !== 'boolean') err('windowMenu', '"windowMenu.linuxMenuRow": true or false');
+      if (!Array.isArray(m.supports) || !m.supports.includes('windowMenu')) warn('windowMenu', '"windowMenu" does nothing without "windowMenu" in "supports"');
+    }
   }
   if (m.mode !== undefined && m.mode !== 'light' && m.mode !== 'dark') err('mode', '"mode": "light" or "dark", the mode the theme starts in (LordOS 0.8.9.6.3, as lord-themec)');
   if (m.sketch !== undefined) {

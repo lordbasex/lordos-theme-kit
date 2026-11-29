@@ -179,6 +179,26 @@ test('check: theme.json supports (LordOS 0.8.9.6.3)', () => {
   assert.equal(wbd(checkTheme(s.dir), 'warning'), 1);
 });
 
+test('check: theme.json windowMenu (LordOS 0.8.9.6.3, Linux apps: one menu bar)', () => {
+  const s = fresh();
+  const m = JSON.parse(fs.readFileSync(path.join(s.dir, 'theme.json'), 'utf8'));
+  const level = (r, lv) => r.findings.filter((f) => f.rule === 'manifest.windowMenu' && f.level === lv).length;
+  const put = (extra) => fs.writeFileSync(path.join(s.dir, 'theme.json'), JSON.stringify({ ...m, ...extra }));
+  const decl = { supports: [...m.supports, 'windowMenu'] };
+  put({ ...decl, windowMenu: { opener: ['icon', 'titlebarRightClick', 'altSpace'], linuxMenuRow: false } });
+  assert.deepEqual([level(checkTheme(s.dir), 'error'), level(checkTheme(s.dir), 'warning')], [0, 0]);
+  assert.ok(!rules(checkTheme(s.dir), 'warning').includes('manifest.unknown'));
+  assert.ok(!rules(checkTheme(s.dir), 'warning').includes('manifest.supports'));
+  put({ ...decl, windowMenu: { opener: ['wobbly'] } });
+  assert.deepEqual([level(checkTheme(s.dir), 'error'), level(checkTheme(s.dir), 'warning')], [0, 1]);
+  for (const bad of ['icon', ['icon'], { opener: 'icon' }, { opener: [1] }, { linuxMenuRow: 'no' }]) {
+    put({ ...decl, windowMenu: bad });
+    assert.equal(level(checkTheme(s.dir), 'error'), 1, JSON.stringify(bad));
+  }
+  put({ windowMenu: { opener: ['icon'] } });
+  assert.equal(level(checkTheme(s.dir), 'warning'), 1);
+});
+
 test('check: comments and t() keys are not false positives', () => {
   const s = fresh();
   write(s.dir, 'components/Fine.jsx', [

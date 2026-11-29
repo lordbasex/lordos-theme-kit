@@ -94,11 +94,28 @@ LordOS 0.8.9.6.3, `theme.json` lists the ones it follows and Settings hides the 
 | `taskbar` | has Classic's taskbar and follows `taskbarPosition` and `taskbarAlign` |
 | `menuBar` | follows the Menu Bar items of `menuBarPrefs` |
 | `controlCenter` | has a Control Center that follows the `cc*` items of `menuBarPrefs` |
+| `windowMenu` | opens LordOS's window menu (`systemMenuItems(id)`) for every window, from the openers its `"windowMenu"` names; a Linux app's window then gets no LordOS menu row (below) |
 
 With `windowButtonSide`, the person picks **Window buttons: Left / Right** per style (Style settings → Windows, and
 Desktop & Dock → Title bars for the style in use), and `useWindowButtons()` hands your frame `atStart` and `order`; add
 `"windowButtonsDefault": "left"` or `"right"` for the side your frames use when nobody chose (mirrored in right-to-left
 languages; `check` warns when it's missing). Without `windowButtonSide` your theme always gets its own side.
+
+**Linux apps: one menu bar (`windowMenu`, LordOS 0.8.9.6.3).** A Linux app (GTK, Qt, Electron, XWayland, Flatpak) has
+its own menus. A theme that declares `windowMenu` draws no LordOS menu row under its title bar (`useMenusWithSpeech`
+leaves LordOS's Edit menu out for it, and `useLinuxMenuRow(win)` says so) and opens LordOS's window menu instead:
+
+```json
+"supports": [..., "windowMenu"],
+"windowMenu": { "opener": ["icon", "titlebarRightClick", "altSpace"], "linuxMenuRow": false }
+```
+
+`opener` names where it opens: `icon` (the app's icon in the title bar), `titlebarRightClick`, `altSpace`, `button` (a
+button of the theme's own, Meridian's ≡) and `menuBar` (a global bar's Window menu, Flow's). Draw `win.windowMenu`
+(`{ x, y, keys }`) with `systemMenuItems(win.id, { flavor: 'windows' })` (or `'mac'`) for every window, and open it with
+`openWindowMenu(win.id, { x, y })`; Alt+Space and a Linux app's own bar (`xdg_toplevel.show_window_menu`) set it too.
+The menu carries "Show LordOS's menu row in this app", remembered per app. `"linuxMenuRow": true` keeps the row anyway.
+A theme that doesn't declare `windowMenu` keeps the row, and Alt+Space still opens LordOS's own menu over it.
 
 Mode, Reduce motion, the scroll bars, the wallpaper, ❖ + drag and the desktops are LordOS's own and always shown.
 **Without the field**, Settings shows a community theme only those (a switch that might do nothing is worse than none)
