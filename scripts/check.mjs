@@ -42,11 +42,17 @@ const SEGMENT = /^[A-Za-z0-9_][A-Za-z0-9._-]*$/;
 // kit's proposals, approved and in LordOS's development tree since 2026-11-26 (an older LordOS ignores minLordOS and
 // drops options with theme-<id> labels).
 const KNOWN_FIELDS = new Set(['id', 'name', 'description', 'hidden', 'community', 'author', 'email', 'organization', 'license', 'version',
-  'sketch', 'options', 'desktopArrows', 'displayApps', 'wallpaper', 'minLordOS', 'capabilities']);
+  'sketch', 'options', 'desktopArrows', 'displayApps', 'wallpaper', 'minLordOS', 'capabilities', 'supports']);
 // sdk/thememeta.js themeEmail: one plain address, at most 120 characters (shown as text, never opened by itself)
 const EMAIL = /^[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*\.[A-Za-z]{2,24}$/;
 // What a community theme may read, declared in theme.json "capabilities" (LordOS 0.8.9.6.2's js_theme.c; read access only).
 export const CAPABILITIES = ['wifi', 'bluetooth', 'sound', 'battery', 'brightness', 'media', 'notifications'];
+// (LordOS 0.8.9.6.3) theme.json "supports": which of LordOS's own appearance settings the theme follows (LordOS's
+// sdk/thememeta.js SUPPORTS and lord-themec's list). Settings → Appearance (a style's General and Windows tabs) and
+// Desktop & Dock show only these, plus the ones every theme follows; without the field, only those. An older LordOS
+// ignores the field and shows every setting.
+export const SUPPORTS = ['accent', 'transparency', 'windowButtonSize', 'windowButtonSide', 'windowMenuTiling', 'snap', 'browserTabs',
+  'dock', 'taskbar', 'menuBar', 'controlCenter'];
 const SKETCH = ['rail', 'pills', 'frame', 'menubar', 'dock', 'taskbar'];
 const LABEL = /^shell\.[A-Za-z0-9_.-]{1,80}$/;
 const OWN_KEY = /^[A-Za-z0-9_.-]{1,80}$/;
@@ -309,6 +315,14 @@ function checkManifest(abs, id, add) {
     if (!Array.isArray(m.capabilities) || m.capabilities.length > CAPABILITIES.length) err('capabilities', `"capabilities": a list of ${CAPABILITIES.join(', ')}`);
     else for (const c of m.capabilities) if (!CAPABILITIES.includes(c)) err('capabilities', `"capabilities": "${String(c).slice(0, 40)}" is not one of ${CAPABILITIES.join(', ')}`);
   }
+  if (m.supports !== undefined) {
+    if (!Array.isArray(m.supports) || m.supports.length > 32 || m.supports.some((x) => typeof x !== 'string' || !/^[A-Za-z]{1,32}$/.test(x))) {
+      err('supports', `"supports": a list of the LordOS settings the theme follows: ${SUPPORTS.join(', ')}`);
+    } else {
+      for (const x of m.supports) if (!SUPPORTS.includes(x)) warn('supports', `"supports": "${x}" is not one of ${SUPPORTS.join(', ')}; Settings ignores it`);
+      if (new Set(m.supports).size !== m.supports.length) warn('supports', '"supports": a name is listed twice');
+    }
+  } else warn('supports', `add "supports" (LordOS 0.8.9.6.3): the LordOS settings the theme follows (${SUPPORTS.join(', ')}); without it Settings shows only the ones every theme follows`);
   if (m.sketch !== undefined) {
     if (!m.sketch || typeof m.sketch !== 'object' || Array.isArray(m.sketch)) err('sketch', '"sketch": an object of booleans');
     else for (const [k, v] of Object.entries(m.sketch)) if (!SKETCH.includes(k) || typeof v !== 'boolean') warn('sketch', `"sketch.${k}": only ${SKETCH.join(', ')} with true or false`);

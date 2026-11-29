@@ -150,6 +150,25 @@ test('check: theme.json capabilities', () => {
   assert.ok(!rules(checkTheme(s.dir), 'warning').includes('manifest.unknown'));
 });
 
+test('check: theme.json supports (LordOS 0.8.9.6.3)', () => {
+  const s = fresh();
+  const m = JSON.parse(fs.readFileSync(path.join(s.dir, 'theme.json'), 'utf8'));
+  const level = (r, lv) => r.findings.filter((f) => f.rule === 'manifest.supports' && f.level === lv).length;
+  assert.deepEqual(m.supports, ['accent', 'transparency', 'windowButtonSide', 'windowMenuTiling', 'browserTabs']);
+  assert.equal(level(checkTheme(s.dir), 'error') + level(checkTheme(s.dir), 'warning'), 0);
+  fs.writeFileSync(path.join(s.dir, 'theme.json'), JSON.stringify({ ...m, supports: ['accent', 'wobbly'] }));
+  assert.deepEqual([level(checkTheme(s.dir), 'error'), level(checkTheme(s.dir), 'warning')], [0, 1]);
+  for (const bad of ['accent', [1], ['a b'], Array(33).fill('accent')]) {
+    fs.writeFileSync(path.join(s.dir, 'theme.json'), JSON.stringify({ ...m, supports: bad }));
+    assert.equal(level(checkTheme(s.dir), 'error'), 1, JSON.stringify(bad).slice(0, 40));
+  }
+  const { supports, ...without } = m;
+  void supports;
+  fs.writeFileSync(path.join(s.dir, 'theme.json'), JSON.stringify(without));
+  assert.deepEqual([level(checkTheme(s.dir), 'error'), level(checkTheme(s.dir), 'warning')], [0, 1]);
+  assert.ok(!rules(checkTheme(s.dir), 'warning').includes('manifest.unknown'));
+});
+
 test('check: comments and t() keys are not false positives', () => {
   const s = fresh();
   write(s.dir, 'components/Fine.jsx', [

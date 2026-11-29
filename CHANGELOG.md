@@ -5,6 +5,13 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added (LordOS 0.8.9.6.3)
+- `theme.json` `"supports"`: the LordOS settings a theme follows (`accent`, `transparency`, `windowButtonSize`,
+  `windowButtonSide`, `windowMenuTiling`, `snap`, `browserTabs`, `dock`, `taskbar`, `menuBar`, `controlCenter`), so
+  Settings → Appearance and Desktop & Dock hide what it ignores. `check` knows the field (`manifest.supports`: an error
+  for anything but a list of names, a warning for an unknown or repeated name and for a theme without it); the
+  template declares what its code does; README and the authoring skill document each name.
+
 ### Fixed (review of a community theme, 2026-11-27)
 - `check` compares every named import of `react`, `@lordos/sdk` and `@lordos/apps` with what LordOS gives a community
   theme (`imports.name`): a theme importing `Pressable`, `MaterialIcon`, `useSystemState`, `useSystemControls`,

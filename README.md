@@ -71,6 +71,37 @@ layout of caelestia-dots/shell to LordOS"*.
 - Screenshots are headless (one display, the CPU path, no Linux app). The checklist in the issue covers the rest, on a
   real development session.
 
+## Which LordOS settings a theme follows (`supports`)
+
+Settings → Appearance (a style's **General** and **Windows** tabs) and **Desktop & Dock** offer settings that work only if
+the theme's code reads them: the window buttons' size does nothing in a theme whose title bar has a fixed height. From
+LordOS 0.8.9.6.3, `theme.json` lists the ones it follows and Settings hides the rest:
+
+```json
+"supports": ["accent", "transparency", "windowButtonSize", "windowButtonSide", "windowMenuTiling", "snap", "browserTabs"]
+```
+
+| Name | Declare it when the theme… |
+|---|---|
+| `accent` | takes its accent from `settings.accent` (the names `azul`, `violeta`, `rosa`, `naranja`, `verde`, `grafito`) |
+| `transparency` | makes its surfaces opaque when `settings.effects` is `false` |
+| `windowButtonSize` | sizes its title bar, buttons and hit areas with `useWindowButtons().px` (and `titleBarPx` in `configureWindows`' chrome) |
+| `windowButtonSide` | orders its window buttons with `useWindowButtons().order` / `atStart` |
+| `windowMenuTiling` | builds its window menu from `windowMenuItems` (which carries the tiling options) |
+| `snap` | calls `configureWindows({ …, snap: true })` and shows `snapPreview` |
+| `browserTabs` | gives a window that draws its own title bar (`win.args.csd`) only its `<AppHost>` |
+| `dock` | has Flow's Dock and follows `dockPrefs`' position, size, magnification, hiding and recent apps |
+| `taskbar` | has Classic's taskbar and follows `taskbarPosition` and `taskbarAlign` |
+| `menuBar` | follows the Menu Bar items of `menuBarPrefs` |
+| `controlCenter` | has a Control Center that follows the `cc*` items of `menuBarPrefs` |
+
+Mode, Reduce motion, the scroll bars, the wallpaper, ❖ + drag and the desktops are LordOS's own and always shown.
+**Without the field**, Settings shows a community theme only those (a switch that might do nothing is worse than none)
+and says so under the tab; an older LordOS ignores the field and shows everything. `check` warns when the field is
+missing or names something LordOS doesn't know, and refuses anything but a list of names, as lord-themec does. The
+template declares what its code does: `accent`, `transparency`, `windowButtonSide`, `windowMenuTiling`, `browserTabs`
+(its Dock follows only the size and its title bar has one height, so no `dock` and no `windowButtonSize`).
+
 ## Provenance rule
 
 Take ideas, never code — unless its licence allows it, every condition is met, and it's credited in the theme's
@@ -142,6 +173,11 @@ style: ‹nombre›" para lordbasex/LordOS, **te lo muestra completo y pregunta 
 **Límites hoy:** los temas de la comunidad solo se instalan en builds de desarrollo de LordOS hasta que exista la pieza
 de seguridad (instalar desde un `.zip`, API restringida, avisos del sistema fuera del alcance del tema); las "skins" de
 apps (por ejemplo Archivos como el Explorador de XP) todavía no existen.
+
+**`supports` (LordOS 0.8.9.6.3):** en `theme.json`, la lista de ajustes de LordOS que el tema respeta (`accent`,
+`transparency`, `windowButtonSize`, `windowButtonSide`, `windowMenuTiling`, `snap`, `browserTabs`, `dock`, `taskbar`,
+`menuBar`, `controlCenter`). Ajustes muestra solo esos (más modo, reducir movimiento, barras de desplazamiento, fondo,
+❖ + arrastrar y escritorios, que valen para todos); sin el campo, solo los que valen para todos.
 
 **Regla de procedencia:** se toman ideas, nunca código salvo que la licencia lo permita y se acredite; código GPL nunca;
 un port dice "inspirado en ‹proyecto›" y tiene nombre propio.
