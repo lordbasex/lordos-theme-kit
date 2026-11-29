@@ -167,6 +167,16 @@ test('check: theme.json supports (LordOS 0.8.9.6.3)', () => {
   fs.writeFileSync(path.join(s.dir, 'theme.json'), JSON.stringify(without));
   assert.deepEqual([level(checkTheme(s.dir), 'error'), level(checkTheme(s.dir), 'warning')], [0, 1]);
   assert.ok(!rules(checkTheme(s.dir), 'warning').includes('manifest.unknown'));
+  // windowButtonsDefault: left or right; missing while the person may move the buttons is a warning
+  const wbd = (r, lv) => r.findings.filter((f) => f.rule === 'manifest.windowButtonsDefault' && f.level === lv).length;
+  fs.writeFileSync(path.join(s.dir, 'theme.json'), JSON.stringify(m));
+  assert.deepEqual([wbd(checkTheme(s.dir), 'error'), wbd(checkTheme(s.dir), 'warning')], [0, 0]);
+  fs.writeFileSync(path.join(s.dir, 'theme.json'), JSON.stringify({ ...m, windowButtonsDefault: 'start' }));
+  assert.equal(wbd(checkTheme(s.dir), 'error'), 1);
+  const { windowButtonsDefault, ...noSide } = m;
+  void windowButtonsDefault;
+  fs.writeFileSync(path.join(s.dir, 'theme.json'), JSON.stringify(noSide));
+  assert.equal(wbd(checkTheme(s.dir), 'warning'), 1);
 });
 
 test('check: comments and t() keys are not false positives', () => {

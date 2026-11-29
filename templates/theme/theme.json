@@ -9,5 +9,6 @@
   "minLordOS": "__LORDOS__",
   "capabilities": [],
   "supports": ["accent", "transparency", "windowButtonSide", "windowMenuTiling", "browserTabs"],
+  "windowButtonsDefault": "right",
   "sketch": { "menubar": true, "dock": true }
 }

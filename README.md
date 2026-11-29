@@ -95,6 +95,11 @@ LordOS 0.8.9.6.3, `theme.json` lists the ones it follows and Settings hides the 
 | `menuBar` | follows the Menu Bar items of `menuBarPrefs` |
 | `controlCenter` | has a Control Center that follows the `cc*` items of `menuBarPrefs` |
 
+With `windowButtonSide`, the person picks **Window buttons: Left / Right** per style (Style settings → Windows, and
+Desktop & Dock → Title bars for the style in use), and `useWindowButtons()` hands your frame `atStart` and `order`; add
+`"windowButtonsDefault": "left"` or `"right"` for the side your frames use when nobody chose (mirrored in right-to-left
+languages; `check` warns when it's missing). Without `windowButtonSide` your theme always gets its own side.
+
 Mode, Reduce motion, the scroll bars, the wallpaper, ❖ + drag and the desktops are LordOS's own and always shown.
 **Without the field**, Settings shows a community theme only those (a switch that might do nothing is worse than none)
 and says so under the tab; an older LordOS ignores the field and shows everything. `check` warns when the field is

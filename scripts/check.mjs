@@ -42,7 +42,7 @@ const SEGMENT = /^[A-Za-z0-9_][A-Za-z0-9._-]*$/;
 // kit's proposals, approved and in LordOS's development tree since 2026-11-26 (an older LordOS ignores minLordOS and
 // drops options with theme-<id> labels).
 const KNOWN_FIELDS = new Set(['id', 'name', 'description', 'hidden', 'community', 'author', 'email', 'organization', 'license', 'version',
-  'sketch', 'options', 'desktopArrows', 'displayApps', 'wallpaper', 'minLordOS', 'capabilities', 'supports']);
+  'sketch', 'options', 'desktopArrows', 'displayApps', 'wallpaper', 'minLordOS', 'capabilities', 'supports', 'windowButtonsDefault', 'mode']);
 // sdk/thememeta.js themeEmail: one plain address, at most 120 characters (shown as text, never opened by itself)
 const EMAIL = /^[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*\.[A-Za-z]{2,24}$/;
 // What a community theme may read, declared in theme.json "capabilities" (LordOS 0.8.9.6.2's js_theme.c; read access only).
@@ -322,7 +322,14 @@ function checkManifest(abs, id, add) {
       for (const x of m.supports) if (!SUPPORTS.includes(x)) warn('supports', `"supports": "${x}" is not one of ${SUPPORTS.join(', ')}; Settings ignores it`);
       if (new Set(m.supports).size !== m.supports.length) warn('supports', '"supports": a name is listed twice');
     }
+    if (Array.isArray(m.supports) && m.supports.includes('windowButtonSide') && m.windowButtonsDefault === undefined) {
+      warn('windowButtonsDefault', 'add "windowButtonsDefault": "left" or "right" (the side your frames use when the person didn\'t choose; Settings shows it as the default)');
+    }
   } else warn('supports', `add "supports" (LordOS 0.8.9.6.3): the LordOS settings the theme follows (${SUPPORTS.join(', ')}); without it Settings shows only the ones every theme follows`);
+  if (m.windowButtonsDefault !== undefined && m.windowButtonsDefault !== 'left' && m.windowButtonsDefault !== 'right') {
+    err('windowButtonsDefault', '"windowButtonsDefault": "left" or "right" (LordOS 0.8.9.6.3, as lord-themec)');
+  }
+  if (m.mode !== undefined && m.mode !== 'light' && m.mode !== 'dark') err('mode', '"mode": "light" or "dark", the mode the theme starts in (LordOS 0.8.9.6.3, as lord-themec)');
   if (m.sketch !== undefined) {
     if (!m.sketch || typeof m.sketch !== 'object' || Array.isArray(m.sketch)) err('sketch', '"sketch": an object of booleans');
     else for (const [k, v] of Object.entries(m.sketch)) if (!SKETCH.includes(k) || typeof v !== 'boolean') warn('sketch', `"sketch.${k}": only ${SKETCH.join(', ')} with true or false`);

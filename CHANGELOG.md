@@ -11,6 +11,10 @@ versions follow [Semantic Versioning](https://semver.org/).
   Settings → Appearance and Desktop & Dock hide what it ignores. `check` knows the field (`manifest.supports`: an error
   for anything but a list of names, a warning for an unknown or repeated name and for a theme without it); the
   template declares what its code does; README and the authoring skill document each name.
+- `theme.json` `"windowButtonsDefault"` (`"left"` / `"right"`): the side a theme's frames use when the person didn't
+  choose one in Settings (LordOS 0.8.9.6.3 remembers Left / Right per style); `check` refuses another value, as
+  lord-themec does, and warns when a theme that declares `windowButtonSide` doesn't say it. `"mode"` (`"light"` /
+  `"dark"`, LordOS 0.8.9.6.3) is a known field too. The template says `"right"`.
 
 ### Fixed (review of a community theme, 2026-11-27)
 - `check` compares every named import of `react`, `@lordos/sdk` and `@lordos/apps` with what LordOS gives a community
