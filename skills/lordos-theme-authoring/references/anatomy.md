@@ -19,7 +19,8 @@ Sources: LordOS `docs/THEMES-GUIDE.md` §2, `sdk/thememeta.js`, `sdk/theme.js`, 
 - **The id is theme.json's `"id"`**: letters, digits, `-`, `_`, at most 26 (so `theme-<id>` fits the 32-character
   catalog name). LordOS takes it from the `.zip`'s one folder, which `/lordos-theme package` names after `"id"`; the
   kit reads `"id"` so a renamed or unpacked folder keeps it (without it, the folder's name). Never an official id
-  (`default`, `classic`, `workspaces`, `celeste`, `luna`, `greeter`): LordOS refuses it.
+  (`default`, `classic`, `workspaces`, `luna`, `greeter`): LordOS refuses it. `celeste` was one until LordOS 0.8.9.6.3 (a
+  community theme now, lordbasex/LordOS-themes-community): a theme with that id needs `"minLordOS": "0.8.9.6.3"`.
 - LordOS builds `theme.bundle.js` from `index.jsx` with esbuild (`tools/build-theme.mjs`), bundling React, the
   runtime, the SDK and **every native app** (`@lordos/apps`) into it: a bundle is several MB (the kit's skeleton builds to about 4.3 MB on 0.8.9.6.2). The tool only builds
   folders under `themes/` of its own tree, which is why `/lordos-theme build` copies the theme there.

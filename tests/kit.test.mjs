@@ -16,7 +16,7 @@ import { slug, compareVersions, LANGUAGES } from '../scripts/lib/common.mjs';
 import { readThemeZip } from '../scripts/lib/zipcheck.mjs';
 import { installIntoCheckout } from '../scripts/build.mjs';
 import { cutWayland } from '../scripts/refresh-docs.mjs';
-import { migrateTheme } from '../scripts/migrate.mjs';
+import { migrateTheme, idFromTexts } from '../scripts/migrate.mjs';
 import { stageTheme } from '../scripts/stage.mjs';
 import { generate as generateApi, facadeNames, loadApi, apiFor } from '../scripts/gen-api.mjs';
 
@@ -110,6 +110,16 @@ test('new: refuses official ids, bad licences, an existing folder', () => {
   const s = fresh('Twice');
   assert.throws(() => scaffold({ name: 'Twice', dir: path.dirname(s.dir), author: 'x' }), /isn't empty/);
   assert.equal(slug('Ñandú Glass — Pro!'), 'nandu-glass-pro');
+});
+
+test('check: an id LordOS\'s own theme had (celeste, until 0.8.9.6.3) only with that minLordOS or later', () => {
+  const s = fresh('Celeste');
+  assert.equal(path.basename(s.dir), 'celeste');
+  let r = checkTheme(s.dir);
+  assert.ok(r.findings.some((f) => f.rule === 'id' && f.level === 'error' && /until 0\.8\.9\.6\.3/.test(f.message)), JSON.stringify(r.findings));
+  edit(s.dir, 'theme.json', (j) => JSON.stringify({ ...JSON.parse(j), minLordOS: '0.8.9.6.3' }, null, 2));
+  r = checkTheme(s.dir);
+  assert.ok(!r.findings.some((f) => f.rule === 'id' && f.level === 'error'), JSON.stringify(r.findings.filter((f) => f.rule === 'id')));
 });
 
 test('check: forbidden code is caught', () => {
@@ -472,6 +482,16 @@ test('provenance: PROVENANCE.md (LordOS-themes\' name); an older THIRD_PARTY.md 
   r = checkTheme(s.dir);
   assert.ok(!r.findings.some((f) => f.rule.startsWith('provenance.')));
   assert.deepEqual(migrateTheme(s.dir), []);
+});
+
+test('migrate: the id comes from the namespace the texts use, not a folder named otherwise', () => {
+  const s = fresh();
+  const other = path.join(path.dirname(s.dir), 'v111');
+  fs.renameSync(s.dir, other);
+  edit(other, 'theme.json', (j) => { const o = JSON.parse(j); delete o.id; return JSON.stringify(o); });
+  assert.equal(idFromTexts(other), 'test-glass');
+  assert.ok(migrateTheme(other).includes('theme.json: "id": "test-glass"'));
+  assert.equal(JSON.parse(fs.readFileSync(path.join(other, 'theme.json'), 'utf8')).id, 'test-glass');
 });
 
 // ---------- zip + package ----------

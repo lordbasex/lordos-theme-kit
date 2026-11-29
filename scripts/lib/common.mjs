@@ -18,9 +18,13 @@ export const CORE_LANGUAGES = ['en', 'es', 'pt'];
 // keeps it to 26 so the theme's own translation namespace, "theme-<id>", fits lord.locale.catalog's 32 characters.
 export const THEME_ID = /^[A-Za-z0-9_-]{1,26}$/;
 export const themeNamespace = (id) => `theme-${id}`;
-// LordOS's own themes (themes/ of 0.8.9.6.2 and the build's scratch ids): an installed theme never takes one of these
+// LordOS's own themes (themes/ of 0.8.9.6.3 and the build's scratch ids): an installed theme never takes one of these
 // ids (js_theme.c system_theme: "officialId").
-export const OFFICIAL_IDS = ['default', 'classic', 'workspaces', 'celeste', 'luna', 'greeter', 'zperf', 'zscene'];
+export const OFFICIAL_IDS = ['default', 'classic', 'workspaces', 'luna', 'greeter', 'zperf', 'zscene'];
+// Ids that were one of LordOS's own themes before a release: a community theme may take one only when its "minLordOS"
+// is that release or later (an older LordOS still has the official theme and refuses the id). Celeste left LordOS in
+// 0.8.9.6.3 and is a community theme since (lordbasex/LordOS-themes-community).
+export const FORMERLY_OFFICIAL = { celeste: '0.8.9.6.3' };
 
 // The theme's id: theme.json's "id" (the kit writes it; LordOS itself takes the id from the .zip's one folder, which
 // package.mjs names after it), else the id of the MANIFEST.json a package carries (an unpacked .zip), else the folder's

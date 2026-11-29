@@ -59,8 +59,8 @@ colours from the theme's tokens. These notes match **LordOS 0.8.9.6.2** (snapsho
 4. `/lordos-theme package`, then `/lordos-theme publish` (always shows the issue and asks before sending).
 
 When a question isn't answered by the references, read LordOS's own code in the person's checkout (`sdk/index.js` lists
-every export; the four themes in `themes/` are the examples: `default` = Lord Flow, `classic`, `workspaces`, `celeste`
-= the first community theme). Don't invent SDK functions: a name exported by `sdk/index.js` is not enough, it must be in the community allowlist
+every export; the official themes in `themes/` are the examples: `default` = Flow, `classic`, `workspaces`, `luna`; a
+community theme ported to the restricted API is lordbasex/LordOS-themes-community's `celeste/`). Don't invent SDK functions: a name exported by `sdk/index.js` is not enough, it must be in the community allowlist
 (`scripts/lib/lordos-api.json` for the theme's `minLordOS`; `sdk/themeapi.js` in a checkout), or it is undefined in
 the theme and the theme crashes.
 

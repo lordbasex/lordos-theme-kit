@@ -13,7 +13,7 @@ import { pathToFileURL } from 'node:url';
 import { scan } from './lib/lex.mjs';
 import os from 'node:os';
 import { readThemeZip } from './lib/zipcheck.mjs';
-import { walk, readJson, LANGUAGES, CORE_LANGUAGES, THEME_ID, OFFICIAL_IDS, themeNamespace, themeIdOf, lordosSource, LORDOS_VERSION, KIT_VERSION, compareVersions } from './lib/common.mjs';
+import { walk, readJson, LANGUAGES, CORE_LANGUAGES, THEME_ID, OFFICIAL_IDS, FORMERLY_OFFICIAL, themeNamespace, themeIdOf, lordosSource, LORDOS_VERSION, KIT_VERSION, compareVersions } from './lib/common.mjs';
 import { loadApi, apiFor, generate as generateApi } from './gen-api.mjs';
 
 // ---- limits (also in references/checks.md) ----
@@ -182,6 +182,13 @@ export function checkTheme(dir, opts = {}) {
 
   // ---- licence and provenance ----
   checkLicence(abs, result.files, meta, add);
+
+  // an id LordOS's own theme had before a release: only for a theme that needs that release
+  if (Object.hasOwn(FORMERLY_OFFICIAL, id)) {
+    const since = FORMERLY_OFFICIAL[id];
+    const min = meta && typeof meta.minLordOS === 'string' ? meta.minLordOS : '';
+    if (!min || compareVersions(min, since) < 0) add('error', 'id', 'theme.json', null, `"${id}" was one of LordOS's own themes until ${since}: an older LordOS refuses to install a theme with its id (set "minLordOS": "${since}" or later)`);
+  }
 
   // ---- translations ----
   const catalogs = checkLocales(abs, id, result.files, add);
