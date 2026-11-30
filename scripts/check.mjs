@@ -42,11 +42,21 @@ const SEGMENT = /^[A-Za-z0-9_][A-Za-z0-9._-]*$/;
 // kit's proposals, approved and in LordOS's development tree since 2026-11-26 (an older LordOS ignores minLordOS and
 // drops options with theme-<id> labels).
 const KNOWN_FIELDS = new Set(['id', 'name', 'description', 'hidden', 'community', 'author', 'email', 'organization', 'license', 'version',
-  'sketch', 'options', 'desktopArrows', 'displayApps', 'wallpaper', 'minLordOS', 'capabilities']);
+  'sketch', 'options', 'desktopArrows', 'displayApps', 'wallpaper', 'minLordOS', 'capabilities', 'supports', 'windowButtonsDefault', 'mode', 'windowMenu']);
 // sdk/thememeta.js themeEmail: one plain address, at most 120 characters (shown as text, never opened by itself)
 const EMAIL = /^[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*\.[A-Za-z]{2,24}$/;
 // What a community theme may read, declared in theme.json "capabilities" (LordOS 0.8.9.6.2's js_theme.c; read access only).
 export const CAPABILITIES = ['wifi', 'bluetooth', 'sound', 'battery', 'brightness', 'media', 'notifications'];
+// (LordOS 0.8.9.6.3) theme.json "supports": which of LordOS's own appearance settings the theme follows (LordOS's
+// sdk/thememeta.js SUPPORTS and lord-themec's list). Settings → Appearance (a style's General and Windows tabs) and
+// Desktop & Dock show only these, plus the ones every theme follows; without the field, only those. An older LordOS
+// ignores the field and shows every setting.
+export const SUPPORTS = ['accent', 'transparency', 'windowButtonSize', 'windowButtonSide', 'windowMenuTiling', 'snap', 'browserTabs',
+  'dock', 'taskbar', 'menuBar', 'controlCenter', 'windowMenu'];
+// (LordOS 0.8.9.6.3, "Linux apps: one menu bar") theme.json "windowMenu": { "opener": [...], "linuxMenuRow": false }, with
+// "windowMenu" in "supports": where the theme opens LordOS's window menu (sdk/windowmenumodel.js OPENERS, lord-themec's
+// list). A Linux app's window then gets no LordOS menu row; a theme that doesn't declare it keeps the row.
+export const OPENERS = ['icon', 'titlebarRightClick', 'altSpace', 'button', 'menuBar'];
 const SKETCH = ['rail', 'pills', 'frame', 'menubar', 'dock', 'taskbar'];
 const LABEL = /^shell\.[A-Za-z0-9_.-]{1,80}$/;
 const OWN_KEY = /^[A-Za-z0-9_.-]{1,80}$/;
@@ -316,6 +326,35 @@ function checkManifest(abs, id, add) {
     if (!Array.isArray(m.capabilities) || m.capabilities.length > CAPABILITIES.length) err('capabilities', `"capabilities": a list of ${CAPABILITIES.join(', ')}`);
     else for (const c of m.capabilities) if (!CAPABILITIES.includes(c)) err('capabilities', `"capabilities": "${String(c).slice(0, 40)}" is not one of ${CAPABILITIES.join(', ')}`);
   }
+  if (m.supports !== undefined) {
+    if (!Array.isArray(m.supports) || m.supports.length > 32 || m.supports.some((x) => typeof x !== 'string' || !/^[A-Za-z]{1,32}$/.test(x))) {
+      err('supports', `"supports": a list of the LordOS settings the theme follows: ${SUPPORTS.join(', ')}`);
+    } else {
+      for (const x of m.supports) if (!SUPPORTS.includes(x)) warn('supports', `"supports": "${x}" is not one of ${SUPPORTS.join(', ')}; Settings ignores it`);
+      if (new Set(m.supports).size !== m.supports.length) warn('supports', '"supports": a name is listed twice');
+    }
+    if (Array.isArray(m.supports) && m.supports.includes('windowButtonSide') && m.windowButtonsDefault === undefined) {
+      warn('windowButtonsDefault', 'add "windowButtonsDefault": "left" or "right" (the side your frames use when the person didn\'t choose; Settings shows it as the default)');
+    }
+  } else warn('supports', `add "supports" (LordOS 0.8.9.6.3): the LordOS settings the theme follows (${SUPPORTS.join(', ')}); without it Settings shows only the ones every theme follows`);
+  if (m.windowButtonsDefault !== undefined && m.windowButtonsDefault !== 'left' && m.windowButtonsDefault !== 'right') {
+    err('windowButtonsDefault', '"windowButtonsDefault": "left" or "right" (LordOS 0.8.9.6.3, as lord-themec)');
+  }
+  if (m.windowMenu !== undefined) {
+    const wmn = m.windowMenu;
+    if (!wmn || typeof wmn !== 'object' || Array.isArray(wmn)) err('windowMenu', '"windowMenu": an object such as { "opener": ["icon", "altSpace"], "linuxMenuRow": false } (LordOS 0.8.9.6.3, as lord-themec)');
+    else {
+      for (const k of Object.keys(wmn)) if (k !== 'opener' && k !== 'linuxMenuRow') warn('windowMenu', `"windowMenu.${k}": only opener and linuxMenuRow; LordOS ignores it`);
+      if (wmn.opener !== undefined) {
+        if (!Array.isArray(wmn.opener) || wmn.opener.length > 16 || wmn.opener.some((x) => typeof x !== 'string' || !/^[A-Za-z]{1,32}$/.test(x))) {
+          err('windowMenu', `"windowMenu.opener": a list of ${OPENERS.join(', ')}`);
+        } else for (const x of wmn.opener) if (!OPENERS.includes(x)) warn('windowMenu', `"windowMenu.opener": "${x}" is not one of ${OPENERS.join(', ')}; LordOS ignores it`);
+      }
+      if (wmn.linuxMenuRow !== undefined && typeof wmn.linuxMenuRow !== 'boolean') err('windowMenu', '"windowMenu.linuxMenuRow": true or false');
+      if (!Array.isArray(m.supports) || !m.supports.includes('windowMenu')) warn('windowMenu', '"windowMenu" does nothing without "windowMenu" in "supports"');
+    }
+  }
+  if (m.mode !== undefined && m.mode !== 'light' && m.mode !== 'dark') err('mode', '"mode": "light" or "dark", the mode the theme starts in (LordOS 0.8.9.6.3, as lord-themec)');
   if (m.sketch !== undefined) {
     if (!m.sketch || typeof m.sketch !== 'object' || Array.isArray(m.sketch)) err('sketch', '"sketch": an object of booleans');
     else for (const [k, v] of Object.entries(m.sketch)) if (!SKETCH.includes(k) || typeof v !== 'boolean') warn('sketch', `"sketch.${k}": only ${SKETCH.join(', ')} with true or false`);

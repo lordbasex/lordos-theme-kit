@@ -160,6 +160,55 @@ test('check: theme.json capabilities', () => {
   assert.ok(!rules(checkTheme(s.dir), 'warning').includes('manifest.unknown'));
 });
 
+test('check: theme.json supports (LordOS 0.8.9.6.3)', () => {
+  const s = fresh();
+  const m = JSON.parse(fs.readFileSync(path.join(s.dir, 'theme.json'), 'utf8'));
+  const level = (r, lv) => r.findings.filter((f) => f.rule === 'manifest.supports' && f.level === lv).length;
+  assert.deepEqual(m.supports, ['accent', 'transparency', 'windowButtonSide', 'windowMenuTiling', 'browserTabs']);
+  assert.equal(level(checkTheme(s.dir), 'error') + level(checkTheme(s.dir), 'warning'), 0);
+  fs.writeFileSync(path.join(s.dir, 'theme.json'), JSON.stringify({ ...m, supports: ['accent', 'wobbly'] }));
+  assert.deepEqual([level(checkTheme(s.dir), 'error'), level(checkTheme(s.dir), 'warning')], [0, 1]);
+  for (const bad of ['accent', [1], ['a b'], Array(33).fill('accent')]) {
+    fs.writeFileSync(path.join(s.dir, 'theme.json'), JSON.stringify({ ...m, supports: bad }));
+    assert.equal(level(checkTheme(s.dir), 'error'), 1, JSON.stringify(bad).slice(0, 40));
+  }
+  const { supports, ...without } = m;
+  void supports;
+  fs.writeFileSync(path.join(s.dir, 'theme.json'), JSON.stringify(without));
+  assert.deepEqual([level(checkTheme(s.dir), 'error'), level(checkTheme(s.dir), 'warning')], [0, 1]);
+  assert.ok(!rules(checkTheme(s.dir), 'warning').includes('manifest.unknown'));
+  // windowButtonsDefault: left or right; missing while the person may move the buttons is a warning
+  const wbd = (r, lv) => r.findings.filter((f) => f.rule === 'manifest.windowButtonsDefault' && f.level === lv).length;
+  fs.writeFileSync(path.join(s.dir, 'theme.json'), JSON.stringify(m));
+  assert.deepEqual([wbd(checkTheme(s.dir), 'error'), wbd(checkTheme(s.dir), 'warning')], [0, 0]);
+  fs.writeFileSync(path.join(s.dir, 'theme.json'), JSON.stringify({ ...m, windowButtonsDefault: 'start' }));
+  assert.equal(wbd(checkTheme(s.dir), 'error'), 1);
+  const { windowButtonsDefault, ...noSide } = m;
+  void windowButtonsDefault;
+  fs.writeFileSync(path.join(s.dir, 'theme.json'), JSON.stringify(noSide));
+  assert.equal(wbd(checkTheme(s.dir), 'warning'), 1);
+});
+
+test('check: theme.json windowMenu (LordOS 0.8.9.6.3, Linux apps: one menu bar)', () => {
+  const s = fresh();
+  const m = JSON.parse(fs.readFileSync(path.join(s.dir, 'theme.json'), 'utf8'));
+  const level = (r, lv) => r.findings.filter((f) => f.rule === 'manifest.windowMenu' && f.level === lv).length;
+  const put = (extra) => fs.writeFileSync(path.join(s.dir, 'theme.json'), JSON.stringify({ ...m, ...extra }));
+  const decl = { supports: [...m.supports, 'windowMenu'] };
+  put({ ...decl, windowMenu: { opener: ['icon', 'titlebarRightClick', 'altSpace'], linuxMenuRow: false } });
+  assert.deepEqual([level(checkTheme(s.dir), 'error'), level(checkTheme(s.dir), 'warning')], [0, 0]);
+  assert.ok(!rules(checkTheme(s.dir), 'warning').includes('manifest.unknown'));
+  assert.ok(!rules(checkTheme(s.dir), 'warning').includes('manifest.supports'));
+  put({ ...decl, windowMenu: { opener: ['wobbly'] } });
+  assert.deepEqual([level(checkTheme(s.dir), 'error'), level(checkTheme(s.dir), 'warning')], [0, 1]);
+  for (const bad of ['icon', ['icon'], { opener: 'icon' }, { opener: [1] }, { linuxMenuRow: 'no' }]) {
+    put({ ...decl, windowMenu: bad });
+    assert.equal(level(checkTheme(s.dir), 'error'), 1, JSON.stringify(bad));
+  }
+  put({ windowMenu: { opener: ['icon'] } });
+  assert.equal(level(checkTheme(s.dir), 'warning'), 1);
+});
+
 test('check: comments and t() keys are not false positives', () => {
   const s = fresh();
   write(s.dir, 'components/Fine.jsx', [
