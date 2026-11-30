@@ -267,8 +267,8 @@
     "0.8.9.6.3": {
       "from": {
         "lordos": "0.8.9.6.2",
-        "commit": "c7f851101e3b",
-        "themeapiSha256": "7588266b1963c88d1a82b7dde7ff5b9f3428f1cc56b408442fa4aaaf291f202d"
+        "commit": "565602a31ddb",
+        "themeapiSha256": "0022d5805456dd9f8651f3431374b527843f7cec8d7b888ab813016e7513455e"
       },
       "sdk": [
         "AppHost",
@@ -356,6 +356,7 @@
         "groupKey",
         "groupRows",
         "guestAppsMode",
+        "hands",
         "hasBar",
         "hideApp",
         "hideOthers",
@@ -364,6 +365,7 @@
         "keepWindowsInWorkAreas",
         "keyboard",
         "launchApp",
+        "launchFlatpak",
         "locale",
         "lordosWallpapers",
         "mainBox",

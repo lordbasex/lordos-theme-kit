@@ -61,8 +61,10 @@ export function childPath(parent, id) {
   return dest;
 }
 
-// Generated or local files a theme folder may hold that are never checked or packaged.
-export const IGNORED = new Set(['theme.bundle.js', 'theme.bundle.js.map', 'node_modules', '.git', 'dist']);
+// Generated or local files a theme folder may hold that are never checked or packaged. listing.json is the theme's
+// entry in the lordos.org styles catalog (its description and points in every language, read by LordOS's
+// tools/themes-catalog.mjs from LordOS-themes-official and LordOS-themes-community): repository data, never theme code.
+export const IGNORED = new Set(['theme.bundle.js', 'theme.bundle.js.map', 'node_modules', '.git', 'dist', 'listing.json']);
 
 // Every entry under dir (lstat: links are reported, never followed). → [{ rel, abs, kind: 'file'|'dir'|'link'|'other', size }]
 export function walk(dir) {

@@ -5,6 +5,12 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added (LordOS 0.8.9.6.3: two facade entries, approved 2026-11-28)
+- The 0.8.9.6.3 API entry (`scripts/lib/lordos-api.json`, from `scripts/gen-api.mjs`) has `hands` (only
+  `hands.injecting()`: whether the input being handled is an AI agent's) and `launchFlatpak(appId)` (an installed
+  Flatpak app the shell lists, by its id only), which Meridian uses; a theme that imports them needs `minLordOS`
+  0.8.9.6.3.
+
 ### Changed (LordOS 0.8.9.6.3: Celeste left LordOS, 2026-11-28)
 - `celeste` is no longer one of LordOS's own ids (`OFFICIAL_IDS`): Celeste, by u/ExcuseOutside4981, is a community theme
   in lordbasex/LordOS-themes-community. A theme may take an id an official theme had before a release only with that
