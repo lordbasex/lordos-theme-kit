@@ -27,6 +27,7 @@ what lord-themec does with `../` imports. A theme is checked against the newest 
 | `manifest.email`, `manifest.organization` | warning | Read by LordOS (`sdk/thememeta.js`) and shown with the author; one address ≤ 120 characters, plain text ≤ 60, or Settings drops it |
 | `manifest.wallpaper` | error / warning | `wallpaper.default` is a wallpaper id, never a file name |
 | `manifest.minLordOS` | warning | Say which LordOS release it needs; LordOS refuses the theme on an older release |
+| `manifest.supports` | error / warning | (LordOS 0.8.9.6.3) `"supports"` is a list of names (an error otherwise, as in lord-themec); a name LordOS doesn't know, a repeated one, or no field at all is a warning: without it Settings shows the theme only the settings every theme follows |
 | `manifest.options` | warning | Labels must be keys of the theme's own `theme-<id>` namespace or `shell.*` keys, or Settings drops the option |
 | `i18n.label` | error | A `theme-<id>` label in theme.json that `locales/en.json` doesn't have |
 | `i18n.length` | warning | A label, hint, choice, name or description longer than Settings shows (48, 160, 24, 48, 240 characters): cut with "…" |

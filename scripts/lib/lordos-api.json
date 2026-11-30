@@ -266,9 +266,9 @@
     },
     "0.8.9.6.3": {
       "from": {
-        "lordos": "0.8.9.6.2",
-        "commit": "565602a31ddb",
-        "themeapiSha256": "0022d5805456dd9f8651f3431374b527843f7cec8d7b888ab813016e7513455e"
+        "lordos": "0.8.9.6.3",
+        "commit": "1c9f89615db2",
+        "themeapiSha256": "89482a83e65a939a7de606bdd39ecea40d9c08ee8e94aefec70319f51d292067"
       },
       "sdk": [
         "AppHost",
@@ -366,6 +366,7 @@
         "keyboard",
         "launchApp",
         "launchFlatpak",
+        "linuxMenuRowShown",
         "locale",
         "lordosWallpapers",
         "mainBox",
@@ -388,7 +389,9 @@
         "openSwitcher",
         "openTrash",
         "openWidgetPicker",
+        "openWindowMenu",
         "overview",
+        "ownMenusWindow",
         "pointerDisplay",
         "pointerWorkArea",
         "refreshApps",
@@ -419,6 +422,7 @@
         "switcherGrabs",
         "switcherHold",
         "switcherKeys",
+        "systemMenuItems",
         "t",
         "tOptional",
         "takeTextFocus",
@@ -441,6 +445,7 @@
         "useDockEntries",
         "useIndicators",
         "useLauncherApps",
+        "useLinuxMenuRow",
         "useLinuxPlayers",
         "useLocale",
         "useMenusWithSpeech",
